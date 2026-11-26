@@ -58,7 +58,9 @@ data class BatchEmployeeRow(
     val isCycleComplete: Boolean,
     val gpsCoordinates: String,
     val cnicNumber: String,
-    val liveSelfiePath: String?
+    val liveSelfiePath: String?,
+    val locationAddress: String = "",
+    val cnicPhotoPath: String? = null
 )
 
 data class BatchReportSummary(
@@ -70,7 +72,8 @@ data class BatchReportSummary(
     val totalTeamDutyHoursLabel: String,
     val generatedOnLabel: String,
     val gpsSummary: String,
-    val timeSourceSummary: String
+    val timeSourceSummary: String,
+    val addressSummary: String = ""
 )
 
 object AttendancePdfGenerator {
@@ -109,8 +112,8 @@ object AttendancePdfGenerator {
         // Keep registered reference image in background storage only; display ONLY freshly captured live photo & CNIC scan
         val liveCapturePath = liveSelfiePath
             ?.takeIf { it.isNotBlank() && File(it).let { f -> f.exists() && f.length() > 0L } }
-        val validCnicPhotoPath = cnicPhotoPath
-            ?.takeIf { it.isNotBlank() && File(it).let { f -> f.exists() && f.length() > 0L } }
+        val validCnicPhotoPath = (cnicPhotoPath?.takeIf { it.isNotBlank() } ?: employee.cnicPhotoPath)
+            .takeIf { it.isNotBlank() && File(it).let { f -> f.exists() && f.length() > 0L } }
 
         val nativePdfSuccess = tryWriteNativeWeeklyPdf(
             outFile = outFile,
@@ -128,7 +131,8 @@ object AttendancePdfGenerator {
                 currentLog = log,
                 weeklySummary = weeklySummary,
                 recipientEmail = recipientEmail,
-                portraitPath = liveCapturePath
+                portraitPath = liveCapturePath,
+                cnicPhotoPath = validCnicPhotoPath
             )
         }
 
@@ -141,7 +145,8 @@ object AttendancePdfGenerator {
         logs: List<AttendanceLog>,
         dateKey: String,
         recipientEmail: String,
-        selfiePathsByLogId: Map<String, String> = emptyMap()
+        selfiePathsByLogId: Map<String, String> = emptyMap(),
+        cnicPhotoPathsByLogId: Map<String, String> = emptyMap()
     ): File {
         val reportsDir = File(context.cacheDir, "attendance_reports").apply {
             if (!exists()) mkdirs()
@@ -153,7 +158,8 @@ object AttendancePdfGenerator {
             employees = employees,
             logs = logs,
             dateKey = dateKey,
-            selfiePathsByLogId = selfiePathsByLogId
+            selfiePathsByLogId = selfiePathsByLogId,
+            cnicPhotoPathsByLogId = cnicPhotoPathsByLogId
         )
 
         val nativeSuccess = tryWriteNativeBatchPdf(
@@ -175,7 +181,8 @@ object AttendancePdfGenerator {
         logs: List<AttendanceLog>,
         dateKey: String,
         selfiePathsByLogId: Map<String, String> = emptyMap(),
-        generatedAt: Date = Date()
+        generatedAt: Date = Date(),
+        cnicPhotoPathsByLogId: Map<String, String> = emptyMap()
     ): BatchReportSummary {
         val dateCal = parseDateKeyCalendar(dateKey)
         val dateDisplay = if (dateCal != null) {
@@ -231,6 +238,9 @@ object AttendancePdfGenerator {
             }
             val selfie = checkOut?.let { selfiePathsByLogId[it.id] }
                 ?: checkIn?.let { selfiePathsByLogId[it.id] }
+            val cnicPhoto = checkOut?.let { cnicPhotoPathsByLogId[it.id] }
+                ?: checkIn?.let { cnicPhotoPathsByLogId[it.id] }
+                ?: emp.cnicPhotoPath.takeIf { it.isNotBlank() }
 
             val latestLog = checkOut ?: checkIn
             BatchEmployeeRow(
@@ -242,11 +252,14 @@ object AttendancePdfGenerator {
                 isCycleComplete = complete,
                 gpsCoordinates = latestLog?.gpsCoordinates.orEmpty(),
                 cnicNumber = latestLog?.matchedCnicNumber?.ifBlank { emp.cnicNumber } ?: emp.cnicNumber,
-                liveSelfiePath = selfie
+                liveSelfiePath = selfie,
+                locationAddress = latestLog?.locationAddress.orEmpty(),
+                cnicPhotoPath = cnicPhoto
             )
         }
 
         val sampleGps = dateLogs.firstOrNull { it.gpsCoordinates.isNotBlank() }?.gpsCoordinates ?: "Location verified on device"
+        val sampleAddr = dateLogs.firstOrNull { it.locationAddress.isNotBlank() }?.locationAddress ?: "Live Device Location"
         val sampleTime = dateLogs.firstOrNull { it.timeSource.isNotBlank() }?.timeSource ?: "NTP Network Time Locked"
 
         return BatchReportSummary(
@@ -258,7 +271,8 @@ object AttendancePdfGenerator {
             totalTeamDutyHoursLabel = formatDurationHoursMinutes(teamDutyMinutes),
             generatedOnLabel = generatedFormat.format(generatedAt),
             gpsSummary = sampleGps,
-            timeSourceSummary = sampleTime
+            timeSourceSummary = sampleTime,
+            addressSummary = sampleAddr
         )
     }
 
@@ -664,10 +678,10 @@ object AttendancePdfGenerator {
                 )
 
                 // =========================================================
-                // 2B. VERIFIED GPS, LOCATION ADDRESS & NTP TIME LOCK STRIP
+                // 2B. VERIFIED GPS, LIVE LOCATION ADDRESS & NTP TIME LOCK STRIP
                 // =========================================================
-                val securityStripTop = 212f
-                val securityStripBottom = 232f
+                val securityStripTop = 210f
+                val securityStripBottom = 242f
                 val stripBgPaint = Paint().apply {
                     color = Color.rgb(241, 245, 249)
                     style = Paint.Style.FILL
@@ -685,22 +699,32 @@ object AttendancePdfGenerator {
                     tableBorderPaint
                 )
                 val gpsLabel = currentLog.gpsCoordinates.ifBlank { "Location not fixed" }
-                val addressLabel = currentLog.locationAddress.ifBlank { "Offline / Address unavailable" }
+                val addressLabel = currentLog.locationAddress.ifBlank { "Offline / Live Location Unavailable" }
                 val timeAuthLabel = currentLog.timeSource.ifBlank { "NTP Network Time Locked" }
                 val cnicProof = currentLog.matchedCnicNumber.ifBlank { employee.cnicNumber }
                 val stripTextPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = darkInk
-                    textSize = 9.0f
+                    textSize = 8.8f
                 }
                 val cnicSegment = if (cnicProof.isNotBlank()) "  |  CNIC: $cnicProof" else ""
-                val stripSummary = "GPS: $gpsLabel  |  Address: $addressLabel  |  Time: $timeAuthLabel$cnicSegment"
+                val stripLine1 = "GPS: $gpsLabel  |  Time: $timeAuthLabel$cnicSegment"
+                val stripLine2 = "Live Location: $addressLabel"
                 drawBidiBoundedText(
                     canvas = canvas,
-                    text = stripSummary,
+                    text = stripLine1,
                     x = MARGIN_X + 8f,
                     yTop = securityStripTop + 2f,
                     maxWidth = PAGE_WIDTH - (MARGIN_X * 2f) - 16f,
-                    maxHeight = 16f,
+                    maxHeight = 14f,
+                    paint = stripTextPaint
+                )
+                drawBidiBoundedText(
+                    canvas = canvas,
+                    text = stripLine2,
+                    x = MARGIN_X + 8f,
+                    yTop = securityStripTop + 16f,
+                    maxWidth = PAGE_WIDTH - (MARGIN_X * 2f) - 16f,
+                    maxHeight = 14f,
                     paint = stripTextPaint
                 )
 
@@ -709,9 +733,9 @@ object AttendancePdfGenerator {
                 // =========================================================
                 val tableLeft = MARGIN_X
                 val tableRight = PAGE_WIDTH - MARGIN_X
-                val tableTop = 240f
-                val headerRowHeight = 29f
-                val dataRowHeight = 30f
+                val tableTop = 248f
+                val headerRowHeight = 27f
+                val dataRowHeight = 29f
 
                 // Column boundaries summing to 786f
                 val colXs = floatArrayOf(
@@ -1079,7 +1103,8 @@ object AttendancePdfGenerator {
         currentLog: AttendanceLog,
         weeklySummary: WeeklyReportSummary,
         recipientEmail: String,
-        portraitPath: String?
+        portraitPath: String?,
+        cnicPhotoPath: String? = null
     ) {
         val cardNo = employee.checkInCode.ifBlank { employee.passcode }.ifBlank { employee.employeeCode }
         val gpsText = currentLog.gpsCoordinates.ifBlank { "Unavailable" }
@@ -1101,6 +1126,12 @@ object AttendancePdfGenerator {
                 val photoFile = File(portraitPath)
                 if (photoFile.exists()) {
                     add("Live Capture Photo: Embedded (${photoFile.name}, ${photoFile.length()} bytes)")
+                }
+            }
+            if (!cnicPhotoPath.isNullOrBlank()) {
+                val cnicFile = File(cnicPhotoPath)
+                if (cnicFile.exists()) {
+                    add("Scanned CNIC Photo: Embedded (${cnicFile.name}, ${cnicFile.length()} bytes)")
                 }
             }
             add("------------------------------------------------------------------------------------")
@@ -1171,7 +1202,7 @@ object AttendancePdfGenerator {
         return try {
             val document = PdfDocument()
             try {
-                val rowsPerPage = 9
+                val rowsPerPage = 7
                 val pageChunks = if (summary.rows.isEmpty()) listOf(emptyList()) else summary.rows.chunked(rowsPerPage)
 
                 val darkInk = Color.rgb(17, 17, 17)
@@ -1226,14 +1257,19 @@ object AttendancePdfGenerator {
                 }
                 val tableHeaderTextPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = darkInk
-                    textSize = 10.5f
+                    textSize = 9.5f
                     typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
                     textAlign = Paint.Align.CENTER
                 }
                 val cellTextPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = darkInk
-                    textSize = 10f
+                    textSize = 9.5f
                     textAlign = Paint.Align.CENTER
+                }
+                val subCellPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = mutedInk
+                    textSize = 7.8f
+                    textAlign = Paint.Align.LEFT
                 }
                 val footerBoldPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = darkInk
@@ -1282,68 +1318,89 @@ object AttendancePdfGenerator {
 
                     canvas.drawLine(MARGIN_X, 76f, PAGE_WIDTH - MARGIN_X, 76f, linePaint)
 
-                    // Security & Batch Summary Strip
-                    val stripRect = RectF(MARGIN_X, 86f, PAGE_WIDTH - MARGIN_X, 118f)
+                    // Security, Live GPS & Location Summary Strip
+                    val stripRect = RectF(MARGIN_X, 82f, PAGE_WIDTH - MARGIN_X, 120f)
                     canvas.drawRoundRect(stripRect, 6f, 6f, Paint().apply {
                         color = Color.rgb(241, 245, 249)
                         style = Paint.Style.FILL
                     })
                     canvas.drawRoundRect(stripRect, 6f, 6f, tableBorderPaint)
-                    val summaryLine =
+                    val summaryLine1 =
                         "Registered Staff Completed: ${summary.completedCount}/${summary.totalCount}   |   " +
                             "Total Team Duty: ${summary.totalTeamDutyHoursLabel}   |   " +
-                            "GPS: ${summary.gpsSummary}   |   Time: ${summary.timeSourceSummary}"
+                            "Time: ${summary.timeSourceSummary}"
+                    val summaryLine2 =
+                        "GPS: ${summary.gpsSummary}   |   Live Location: ${summary.addressSummary.ifBlank { "Live Device GPS" }}"
+                    val stripBoldPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = darkInk
+                        textSize = 9.2f
+                        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                    }
+                    val stripSubPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = mutedInk
+                        textSize = 8.8f
+                    }
                     drawBidiBoundedText(
                         canvas = canvas,
-                        text = summaryLine,
+                        text = summaryLine1,
                         x = MARGIN_X + 10f,
-                        yTop = 94f,
+                        yTop = 85f,
                         maxWidth = PAGE_WIDTH - (MARGIN_X * 2f) - 20f,
-                        maxHeight = 18f,
-                        paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                            color = darkInk
-                            textSize = 10f
-                            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-                        }
+                        maxHeight = 15f,
+                        paint = stripBoldPaint
+                    )
+                    drawBidiBoundedText(
+                        canvas = canvas,
+                        text = summaryLine2,
+                        x = MARGIN_X + 10f,
+                        yTop = 101f,
+                        maxWidth = PAGE_WIDTH - (MARGIN_X * 2f) - 20f,
+                        maxHeight = 15f,
+                        paint = stripSubPaint
                     )
 
-                    // Consolidated Employee Table
+                    // Consolidated Employee Table with Live Face + Scanned CNIC Photos + GPS Location
                     val tableLeft = MARGIN_X
                     val tableRight = PAGE_WIDTH - MARGIN_X
-                    val tableTop = 130f
-                    val headerRowHeight = 28f
-                    val dataRowHeight = 38f
+                    val tableTop = 126f
+                    val headerRowHeight = 26f
+                    val dataRowHeight = 46f
                     val colXs = floatArrayOf(
-                        tableLeft,          // # (34f)
-                        tableLeft + 34f,    // Emp ID (84f)
-                        tableLeft + 118f,   // Name (170f)
-                        tableLeft + 288f,   // CNIC / Dept (140f)
-                        tableLeft + 428f,   // Check In (86f)
-                        tableLeft + 514f,   // Check Out (86f)
-                        tableLeft + 600f,   // Duty Hours (90f)
-                        tableLeft + 690f,   // Status (96f)
+                        tableLeft,          // # (26f)
+                        tableLeft + 26f,    // Employee & ID (176f)
+                        tableLeft + 202f,   // Live Face Photo (52f)
+                        tableLeft + 254f,   // Scanned CNIC Photo (72f)
+                        tableLeft + 326f,   // CNIC & Live Location (146f)
+                        tableLeft + 472f,   // Check In (78f)
+                        tableLeft + 550f,   // Check Out (78f)
+                        tableLeft + 628f,   // Duty Hrs (76f)
+                        tableLeft + 704f,   // Status (82f)
                         tableRight          // 814f
                     )
 
                     canvas.drawRect(tableLeft, tableTop, tableRight, tableTop + headerRowHeight, headerFillPaint)
-                    val headers = listOf("#", "Emp ID", "Employee Name", "CNIC / Dept", "Check In", "Check Out", "Duty Hrs", "Status")
+                    val headers = listOf("#", "Employee", "Live Face", "Scanned CNIC", "CNIC / Live Location", "Check In", "Check Out", "Duty Hrs", "Status")
                     headers.forEachIndexed { idx, title ->
-                        canvas.drawText(title, (colXs[idx] + colXs[idx + 1]) / 2f, tableTop + 18f, tableHeaderTextPaint)
+                        canvas.drawText(title, (colXs[idx] + colXs[idx + 1]) / 2f, tableTop + 17f, tableHeaderTextPaint)
                     }
 
                     val checkCirclePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                         color = greenBadgeColor
                         style = Paint.Style.FILL
                     }
+                    val thumbBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = greenBadgeColor
+                        style = Paint.Style.STROKE
+                        strokeWidth = 1.2f
+                    }
 
                     chunk.forEachIndexed { localIdx, row ->
                         val globalIndex = pageIndex * rowsPerPage + localIdx + 1
                         val rTop = tableTop + headerRowHeight + (localIdx * dataRowHeight)
                         val rBottom = rTop + dataRowHeight
-                        val textY = rTop + 23f
+                        val textY = rTop + 26f
 
                         canvas.drawText(globalIndex.toString(), (colXs[0] + colXs[1]) / 2f, textY, cellTextPaint)
-                        canvas.drawText(row.employee.employeeCode.ifBlank { "--" }, (colXs[1] + colXs[2]) / 2f, textY, cellTextPaint)
 
                         val cleanName = row.employee.cnicName
                             .takeIf { it.isNotBlank() && !CnicOcrParser.isGarbledName(it) }
@@ -1353,32 +1410,94 @@ object AttendancePdfGenerator {
                         drawBidiBoundedText(
                             canvas = canvas,
                             text = cleanName,
-                            x = colXs[2] + 8f,
-                            yTop = rTop + 11f,
-                            maxWidth = (colXs[3] - colXs[2]) - 14f,
-                            maxHeight = 18f,
-                            paint = TextPaint(cellTextPaint).apply { textAlign = Paint.Align.LEFT }
+                            x = colXs[1] + 6f,
+                            yTop = rTop + 7f,
+                            maxWidth = (colXs[2] - colXs[1]) - 12f,
+                            maxHeight = 16f,
+                            paint = TextPaint(cellTextPaint).apply {
+                                textAlign = Paint.Align.LEFT
+                                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                            }
                         )
-
-                        val cnicOrDept = row.cnicNumber.ifBlank { row.employee.department.ifBlank { "Staff" } }
+                        val empMeta = listOfNotNull(
+                            row.employee.employeeCode.takeIf { it.isNotBlank() },
+                            row.employee.department.takeIf { it.isNotBlank() }
+                        ).joinToString(" • ")
                         drawBidiBoundedText(
                             canvas = canvas,
-                            text = cnicOrDept,
-                            x = colXs[3] + 6f,
-                            yTop = rTop + 11f,
-                            maxWidth = (colXs[4] - colXs[3]) - 12f,
-                            maxHeight = 18f,
-                            paint = TextPaint(cellTextPaint).apply { textAlign = Paint.Align.LEFT }
+                            text = empMeta,
+                            x = colXs[1] + 6f,
+                            yTop = rTop + 24f,
+                            maxWidth = (colXs[2] - colXs[1]) - 12f,
+                            maxHeight = 14f,
+                            paint = subCellPaint
                         )
 
-                        canvas.drawText(row.checkInLabel, (colXs[4] + colXs[5]) / 2f, textY, cellTextPaint)
-                        canvas.drawText(row.checkOutLabel, (colXs[5] + colXs[6]) / 2f, textY, cellTextPaint)
-                        canvas.drawText(row.dutyHoursLabel, (colXs[6] + colXs[7]) / 2f, textY, cellTextPaint)
+                        // Live Face Thumbnail (no registered reference image)
+                        val faceRect = RectF(
+                            (colXs[2] + colXs[3]) / 2f - 18f,
+                            rTop + 5f,
+                            (colXs[2] + colXs[3]) / 2f + 18f,
+                            rTop + 41f
+                        )
+                        drawBatchThumbBox(
+                            canvas = canvas,
+                            rect = faceRect,
+                            photoPath = row.liveSelfiePath,
+                            fallbackLabel = cleanName.take(2).uppercase(Locale.US).ifEmpty { "FC" },
+                            borderPaint = thumbBorderPaint,
+                            darkInk = darkInk
+                        )
 
-                        val statusCenterX = (colXs[7] + colXs[8]) / 2f
+                        // Scanned CNIC Thumbnail
+                        val cnicRect = RectF(
+                            (colXs[3] + colXs[4]) / 2f - 28f,
+                            rTop + 7f,
+                            (colXs[3] + colXs[4]) / 2f + 28f,
+                            rTop + 39f
+                        )
+                        drawBatchThumbBox(
+                            canvas = canvas,
+                            rect = cnicRect,
+                            photoPath = row.cnicPhotoPath,
+                            fallbackLabel = "CNIC",
+                            borderPaint = thumbBorderPaint,
+                            darkInk = darkInk
+                        )
+
+                        val cnicLine = row.cnicNumber.ifBlank { row.employee.department.ifBlank { "Verified" } }
+                        val locLine = listOf(row.gpsCoordinates, row.locationAddress)
+                            .filter { it.isNotBlank() }
+                            .joinToString(" • ")
+                            .ifBlank { summary.addressSummary.ifBlank { summary.gpsSummary } }
+                        drawBidiBoundedText(
+                            canvas = canvas,
+                            text = cnicLine,
+                            x = colXs[4] + 6f,
+                            yTop = rTop + 6f,
+                            maxWidth = (colXs[5] - colXs[4]) - 10f,
+                            maxHeight = 14f,
+                            paint = TextPaint(cellTextPaint).apply { textAlign = Paint.Align.LEFT }
+                        )
+                        drawBidiBoundedText(
+                            canvas = canvas,
+                            text = locLine,
+                            x = colXs[4] + 6f,
+                            yTop = rTop + 21f,
+                            maxWidth = (colXs[5] - colXs[4]) - 10f,
+                            maxHeight = 20f,
+                            paint = subCellPaint,
+                            maxLines = 2
+                        )
+
+                        canvas.drawText(row.checkInLabel, (colXs[5] + colXs[6]) / 2f, textY, cellTextPaint)
+                        canvas.drawText(row.checkOutLabel, (colXs[6] + colXs[7]) / 2f, textY, cellTextPaint)
+                        canvas.drawText(row.dutyHoursLabel, (colXs[7] + colXs[8]) / 2f, textY, cellTextPaint)
+
+                        val statusCenterX = (colXs[8] + colXs[9]) / 2f
                         if (row.isCycleComplete) {
-                            canvas.drawCircle(statusCenterX - 24f, rTop + dataRowHeight / 2f, 6.5f, checkCirclePaint)
-                            canvas.drawText("Complete", statusCenterX + 10f, textY, cellTextPaint)
+                            canvas.drawCircle(statusCenterX - 24f, rTop + dataRowHeight / 2f, 6f, checkCirclePaint)
+                            canvas.drawText("Complete", statusCenterX + 8f, textY, cellTextPaint)
                         } else {
                             canvas.drawText("Pending", statusCenterX, textY, cellTextPaint)
                         }
@@ -1428,6 +1547,48 @@ object AttendancePdfGenerator {
         }
     }
 
+    private fun drawBatchThumbBox(
+        canvas: Canvas,
+        rect: RectF,
+        photoPath: String?,
+        fallbackLabel: String,
+        borderPaint: Paint,
+        darkInk: Int
+    ) {
+        val bmp = decodeSampledBitmap(photoPath, 160)
+        if (bmp != null) {
+            canvas.save()
+            val clipPath = Path().apply {
+                addRoundRect(rect, 5f, 5f, Path.Direction.CW)
+            }
+            canvas.clipPath(clipPath)
+            val aspect = (rect.width() / rect.height().coerceAtLeast(1f))
+            val srcRect = centerCropRect(bmp.width, bmp.height, aspect)
+            canvas.drawBitmap(bmp, srcRect, rect, Paint(Paint.FILTER_BITMAP_FLAG))
+            bmp.recycle()
+            canvas.restore()
+            canvas.drawRoundRect(rect, 5f, 5f, borderPaint)
+        } else {
+            val fill = Paint().apply {
+                color = Color.rgb(241, 245, 249)
+                style = Paint.Style.FILL
+            }
+            canvas.drawRoundRect(rect, 5f, 5f, fill)
+            canvas.drawRoundRect(rect, 5f, 5f, borderPaint)
+            canvas.drawText(
+                fallbackLabel,
+                rect.centerX(),
+                rect.centerY() + 3f,
+                TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = darkInk
+                    textSize = 8f
+                    typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                    textAlign = Paint.Align.CENTER
+                }
+            )
+        }
+    }
+
     private fun writeFallbackBatchPdf14(
         outFile: File,
         summary: BatchReportSummary,
@@ -1436,13 +1597,18 @@ object AttendancePdfGenerator {
         val lines = buildList {
             add("NICH EMPLOYEE ATTENDANCE 3  |  CONSOLIDATED BATCH ATTENDANCE REPORT")
             add("Date: ${summary.dateDisplayLabel}  |  Completed: ${summary.completedCount}/${summary.totalCount}  |  Team Duty: ${summary.totalTeamDutyHoursLabel}")
-            add("GPS: ${summary.gpsSummary}  |  Time: ${summary.timeSourceSummary}")
+            add("GPS: ${summary.gpsSummary}  |  Location: ${summary.addressSummary}  |  Time: ${summary.timeSourceSummary}")
             add("------------------------------------------------------------------------------------")
             add("# | Emp ID    | Employee Name        | Check In  | Check Out | Duty Hrs  | Status")
             summary.rows.forEachIndexed { idx, row ->
                 val status = if (row.isCycleComplete) "Complete" else "Pending"
                 val name = BidiTextHelper.stripBidiControls(row.employee.name).take(20)
                 add("${(idx + 1).toString().padEnd(2)}| ${row.employee.employeeCode.padEnd(9)} | ${name.padEnd(20)} | ${row.checkInLabel.padEnd(9)} | ${row.checkOutLabel.padEnd(9)} | ${row.dutyHoursLabel.padEnd(9)} | $status")
+                val rowGps = row.gpsCoordinates.ifBlank { summary.gpsSummary }
+                val rowLoc = row.locationAddress.ifBlank { summary.addressSummary }
+                val faceTag = row.liveSelfiePath?.let { File(it).name } ?: "none"
+                val cnicTag = row.cnicPhotoPath?.let { File(it).name } ?: "none"
+                add("   GPS: $rowGps | Loc: $rowLoc | LiveFace: $faceTag | CNIC: $cnicTag")
             }
             add("------------------------------------------------------------------------------------")
             add("Generated: ${summary.generatedOnLabel}  |  Recipient: $recipientEmail")

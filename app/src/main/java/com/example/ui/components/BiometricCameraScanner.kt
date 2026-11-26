@@ -119,7 +119,8 @@ fun BiometricCameraScanner(
     modifier: Modifier = Modifier,
     scannerMode: BiometricScannerMode = BiometricScannerMode.FRONT_FACE_LIVENESS,
     cnicAligned: Boolean = false,
-    onCnicFrameAnalyzed: (CnicScanFrame) -> Unit = {}
+    onCnicFrameAnalyzed: (CnicScanFrame) -> Unit = {},
+    faceCenterAligned: Boolean = false
 ) {
     val context = LocalContext.current
     val appContext = context.applicationContext
@@ -490,7 +491,8 @@ fun BiometricCameraScanner(
             if (scannerMode == BiometricScannerMode.FRONT_FACE_LIVENESS) {
                 drawStandaloneTerminalScannerOverlay(
                     sweepFraction = sweepFraction,
-                    meshPulse = meshPulse
+                    meshPulse = meshPulse,
+                    faceCenterAligned = faceCenterAligned
                 )
             } else {
                 drawGreenCnicGuideFrame(
@@ -518,7 +520,8 @@ fun BiometricCameraScanner(
 
 private fun DrawScope.drawStandaloneTerminalScannerOverlay(
     sweepFraction: Float,
-    meshPulse: Float
+    meshPulse: Float,
+    faceCenterAligned: Boolean = false
 ) {
     val w = size.width
     val h = size.height
@@ -705,6 +708,9 @@ private fun DrawScope.drawStandaloneTerminalScannerOverlay(
         Offset(left, bottom - cornerLen) to Offset(left, bottom) to Offset(left + cornerLen, bottom),
         Offset(right - cornerLen, bottom) to Offset(right, bottom) to Offset(right, bottom - cornerLen)
     )
+    val bracketAccent = if (faceCenterAligned) Color(0xFF22C55E) else NeonCyan
+    val bracketGlow = if (faceCenterAligned) Color(0xFF22C55E).copy(alpha = 0.35f) else ScannerElectricBlue.copy(alpha = 0.30f)
+
     corners.forEach { (edgePair, endPt) ->
         val (startPt, cornerPt) = edgePair
         val bracketPath = Path().apply {
@@ -714,12 +720,12 @@ private fun DrawScope.drawStandaloneTerminalScannerOverlay(
         }
         drawPath(
             path = bracketPath,
-            color = ScannerElectricBlue.copy(alpha = 0.30f),
+            color = bracketGlow,
             style = Stroke(width = glowStrokeW, cap = StrokeCap.Square, join = StrokeJoin.Miter)
         )
         drawPath(
             path = bracketPath,
-            color = NeonCyan,
+            color = bracketAccent,
             style = Stroke(width = sharpStrokeW, cap = StrokeCap.Square, join = StrokeJoin.Miter)
         )
     }
@@ -815,6 +821,28 @@ internal fun analyzeFaceBiometrics(
     val boxH = box.height().toFloat().coerceAtLeast(1f)
     val centerXNorm = if (frameWidth > 0) (box.exactCenterX() / frameWidth.toFloat()).coerceIn(0f, 1f) else null
     val centerYNorm = if (frameHeight > 0) (box.exactCenterY() / frameHeight.toFloat()).coerceIn(0f, 1f) else null
+    val faceWidthNorm = if (frameWidth > 0) (boxW / frameWidth.toFloat()).coerceIn(0f, 1.5f) else null
+    val faceHeightNorm = if (frameHeight > 0) (boxH / frameHeight.toFloat()).coerceIn(0f, 1.5f) else null
+    val insideGuideBoxBounds = if (frameWidth > 0 && frameHeight > 0) {
+        val leftNorm = box.left.toFloat() / frameWidth.toFloat()
+        val rightNorm = box.right.toFloat() / frameWidth.toFloat()
+        val topNorm = box.top.toFloat() / frameHeight.toFloat()
+        val bottomNorm = box.bottom.toFloat() / frameHeight.toFloat()
+        val cx = centerXNorm ?: 0.5f
+        val cy = centerYNorm ?: 0.5f
+        val fw = faceWidthNorm ?: 0.4f
+        val fh = faceHeightNorm ?: 0.4f
+        leftNorm >= 0.08f &&
+            rightNorm <= 0.92f &&
+            topNorm >= 0.06f &&
+            bottomNorm <= 0.94f &&
+            cx in 0.24f..0.76f &&
+            cy in 0.22f..0.78f &&
+            fw in 0.16f..0.88f &&
+            fh in 0.16f..0.90f
+    } else {
+        true
+    }
 
     val leftEye = face.getLandmark(FaceLandmark.LEFT_EYE)?.position
     val rightEye = face.getLandmark(FaceLandmark.RIGHT_EYE)?.position
@@ -873,13 +901,21 @@ internal fun analyzeFaceBiometrics(
             faceCenterYNorm = centerYNorm,
             isFrontCamera = isFrontCamera,
             selfieImagePath = null,
-            qualityIssue = if (directionMatched) null else targetDirection.instruction
+            qualityIssue = if (directionMatched) null else targetDirection.instruction,
+            centerFrameAligned = insideGuideBoxBounds,
+            faceWidthNorm = faceWidthNorm,
+            faceHeightNorm = faceHeightNorm
         )
     }
 
     val headPoseAligned = abs(yaw) <= 25f && abs(pitch) <= 25f && abs(roll) <= 25f
+    val centerAlignedOk = insideGuideBoxBounds && headPoseAligned && eyesLocked
 
-    if (!eyesLocked || nose == null) {
+    if (!eyesLocked || nose == null || !insideGuideBoxBounds) {
+        val hintMessage = when {
+            !insideGuideBoxBounds -> "Move face completely inside the center blue frame"
+            else -> "Look straight into the camera so both eyes and face are clearly visible"
+        }
         return FaceAnalysisFrame(
             faceDetected = true,
             eyesLocked = eyesLocked,
@@ -898,7 +934,10 @@ internal fun analyzeFaceBiometrics(
             faceCenterYNorm = centerYNorm,
             isFrontCamera = isFrontCamera,
             selfieImagePath = capturedSelfiePath,
-            qualityIssue = "Look straight into the camera so both eyes and face are clearly visible"
+            qualityIssue = hintMessage,
+            centerFrameAligned = centerAlignedOk,
+            faceWidthNorm = faceWidthNorm,
+            faceHeightNorm = faceHeightNorm
         )
     }
 
@@ -1039,7 +1078,10 @@ internal fun analyzeFaceBiometrics(
         faceCenterYNorm = centerYNorm,
         isFrontCamera = isFrontCamera,
         selfieImagePath = capturedSelfiePath,
-        qualityIssue = if (headPoseAligned) null else "Face camera directly (keep head level)"
+        qualityIssue = if (headPoseAligned) null else "Face camera directly (keep head level)",
+        centerFrameAligned = centerAlignedOk,
+        faceWidthNorm = faceWidthNorm,
+        faceHeightNorm = faceHeightNorm
     )
 }
 

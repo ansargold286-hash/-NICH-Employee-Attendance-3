@@ -1831,4 +1831,189 @@ class AttendanceViewModelStrictTest {
             livePhoto.delete()
         }
     }
+
+    @Test
+    fun centerFrameLivenessGating_onlyEvaluatesAntiSpoofingAfterFaceAlignedInsideCenterFrame() = runTest(testDispatcher) {
+        val spokenPrompts = mutableListOf<String>()
+        val voiceRecorder = object : VoiceSpeaker {
+            override fun speak(message: String, flush: Boolean) {
+                spokenPrompts += message
+            }
+            override fun shutdown() = Unit
+        }
+        val store = OfflineAttendanceStore(context)
+        val photo = createTempPortrait("center_gate.jpg")
+        try {
+            store.registerEmployeesBatch(
+                listOf(
+                    LocalRegistrationInput(
+                        name = "Bilal Ahmed",
+                        department = "Engineering",
+                        photoPath = photo.absolutePath,
+                        faceSignature = vectorEmployeeA,
+                        cnicPhotoPath = photo.absolutePath,
+                        cnicNumber = "42101-1234567-1",
+                        cnicName = "Bilal Ahmed"
+                    )
+                )
+            )
+            val viewModel = AttendanceViewModel(
+                offlineStore = store,
+                autoInitBackgroundJobs = false,
+                calendarProvider = { morningCheckInCalendar() },
+                voiceSpeaker = voiceRecorder
+            )
+            runCurrent()
+            viewModel.startVipBiometricScan()
+            viewModel.onCameraInitialized()
+            runCurrent()
+
+            // Feed 10 static frames with off-center alignment (faceCenterXNorm = 0.12f, centerFrameAligned = false).
+            // Because face is NOT inside center frame, liveness/anti-spoofing MUST NOT evaluate or trigger verification/spoof.
+            listOf(0.88f, 0.12f, 0.90f, 0.85f, 0.85f, 0.85f, 0.85f, 0.85f, 0.85f, 0.85f).forEach { eyeProb ->
+                viewModel.onLiveFaceFrameAnalyzed(
+                    FaceAnalysisFrame(
+                        faceDetected = true,
+                        eyesLocked = true,
+                        headPoseAligned = true,
+                        centerFrameAligned = false,
+                        faceCenterXNorm = 0.12f,
+                        faceCenterYNorm = 0.50f,
+                        leftEyeOpenProbability = eyeProb,
+                        rightEyeOpenProbability = eyeProb,
+                        smilingProbability = 0.12f,
+                        signature = vectorEmployeeA,
+                        selfieImagePath = photo.absolutePath
+                    )
+                )
+            }
+            runCurrent()
+
+            val offCenterPhase = viewModel.terminalPhase.value as TerminalUiPhase.Scanning
+            assertFalse(offCenterPhase.centerFrameAligned)
+            assertFalse(offCenterPhase.livenessVerified)
+            assertFalse(offCenterPhase.spoofSuspected)
+            assertTrue(offCenterPhase.qualityHint.orEmpty().contains("center blue frame", ignoreCase = true))
+            assertTrue(store.logs.value.isEmpty())
+
+            // Now move face completely inside center frame: blink + recognition must succeed cleanly
+            feedLiveHumanBlinkFrames(viewModel, vectorEmployeeA, photo.absolutePath)
+            assertTrue(viewModel.terminalPhase.value is TerminalUiPhase.CnicScanning)
+        } finally {
+            photo.delete()
+        }
+    }
+
+    @Test
+    fun duplicateCheckInAndCheckOut_blocksDuplicateAndSpeaksExactRegisteredName() = runTest(testDispatcher) {
+        val spokenPrompts = mutableListOf<String>()
+        val voiceRecorder = object : VoiceSpeaker {
+            override fun speak(message: String, flush: Boolean) {
+                spokenPrompts += message
+            }
+            override fun shutdown() = Unit
+        }
+        val currentClock = morningCheckInCalendar()
+        val reporter = AttendanceEmailReporter(
+            context = context,
+            appPasswordProvider = { "MY_GMAIL_APP_PASSWORD" }
+        )
+        val store = OfflineAttendanceStore(context)
+        val photo = createTempPortrait("dup_guard.jpg")
+        try {
+            val registeredExactName = "Zara Khan"
+            store.registerEmployeesBatch(
+                listOf(
+                    LocalRegistrationInput(
+                        name = registeredExactName,
+                        department = "Radiology",
+                        photoPath = photo.absolutePath,
+                        faceSignature = vectorEmployeeA,
+                        cnicPhotoPath = photo.absolutePath,
+                        cnicNumber = "42101-5555555-5",
+                        cnicName = registeredExactName
+                    )
+                )
+            )
+            val viewModel = AttendanceViewModel(
+                offlineStore = store,
+                emailReporter = reporter,
+                autoInitBackgroundJobs = false,
+                calendarProvider = { currentClock.clone() as Calendar },
+                voiceSpeaker = voiceRecorder,
+                sameEmployeeCooldownMs = 0L
+            )
+            runCurrent()
+
+            // 1. Morning CHECK_IN succeeds cleanly
+            viewModel.startVipBiometricScan()
+            viewModel.onCameraInitialized()
+            runCurrent()
+            feedLiveHumanBlinkFrames(viewModel, vectorEmployeeA, photo.absolutePath)
+            feedMatchingCnicFrame(viewModel, registeredExactName, "42101-5555555-5", photo.absolutePath)
+            runCurrent()
+            assertEquals(1, store.logs.value.size)
+            assertEquals(AttendanceEventType.CHECK_IN.wireValue, store.logs.value.first().eventType)
+
+            // 2. Re-scan same face for morning CHECK_IN -> MUST block before Step B & announce exact registered name
+            spokenPrompts.clear()
+            viewModel.resetToReady()
+            viewModel.startVipBiometricScan()
+            viewModel.onCameraInitialized()
+            runCurrent()
+            feedLiveHumanBlinkFrames(viewModel, vectorEmployeeA, photo.absolutePath)
+            runCurrent()
+
+            val dupInPhase = viewModel.terminalPhase.value as TerminalUiPhase.Scanning
+            assertTrue(dupInPhase.qualityHint.orEmpty().contains(registeredExactName))
+            assertTrue(dupInPhase.qualityHint.orEmpty().contains("already", ignoreCase = true))
+            assertEquals(1, store.logs.value.size)
+            assertTrue(
+                spokenPrompts.any {
+                    it.contains(registeredExactName) && it.contains("check-in", ignoreCase = true)
+                }
+            )
+
+            // 3. Advance clock to 05:30 PM -> Evening CHECK_OUT succeeds once
+            currentClock.set(Calendar.HOUR_OF_DAY, 17)
+            currentClock.set(Calendar.MINUTE, 30)
+            spokenPrompts.clear()
+            viewModel.startVipBiometricScan()
+            viewModel.onCameraInitialized()
+            runCurrent()
+            feedLiveHumanBlinkFrames(viewModel, vectorEmployeeA, photo.absolutePath)
+            feedMatchingCnicFrame(viewModel, registeredExactName, "42101-5555555-5", photo.absolutePath)
+            runCurrent()
+            assertEquals(2, store.logs.value.size)
+            assertTrue(store.isCheckOutEmailLocked)
+
+            // Unlock 5-second email countdown so scanner becomes ready again
+            viewModel.sendEmailAndFinish { }
+            runCurrent()
+            advanceTimeBy(5_100L)
+            runCurrent()
+            assertFalse(store.isCheckOutEmailLocked)
+
+            // 4. Re-scan same face again at 05:45 PM -> Duplicate CHECK_OUT MUST be blocked with exact registered name TTS
+            currentClock.set(Calendar.MINUTE, 45)
+            spokenPrompts.clear()
+            viewModel.startVipBiometricScan()
+            viewModel.onCameraInitialized()
+            runCurrent()
+            feedLiveHumanBlinkFrames(viewModel, vectorEmployeeA, photo.absolutePath)
+            runCurrent()
+
+            val dupOutPhase = viewModel.terminalPhase.value as TerminalUiPhase.Scanning
+            assertTrue(dupOutPhase.qualityHint.orEmpty().contains(registeredExactName))
+            assertTrue(dupOutPhase.qualityHint.orEmpty().contains("check-out", ignoreCase = true))
+            assertEquals(2, store.logs.value.size)
+            assertTrue(
+                spokenPrompts.any {
+                    it.contains(registeredExactName) && it.contains("check-out", ignoreCase = true)
+                }
+            )
+        } finally {
+            photo.delete()
+        }
+    }
 }

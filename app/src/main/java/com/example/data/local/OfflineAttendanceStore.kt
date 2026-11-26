@@ -169,6 +169,34 @@ class OfflineAttendanceStore(context: Context) {
         )
     }
 
+    fun findCompletedAttendanceLogForDate(
+        employeeId: String,
+        employeeCode: String,
+        dateKey: String,
+        eventType: AttendanceEventType
+    ): AttendanceLog? {
+        return _logs.value.firstOrNull { log ->
+            log.loggedDateKey == dateKey &&
+                log.eventType == eventType.wireValue &&
+                (
+                    (employeeId.isNotBlank() && log.employeeId == employeeId) ||
+                        (employeeCode.isNotBlank() && log.employeeCode == employeeCode)
+                    )
+        }
+    }
+
+    fun hasCompletedAttendanceForDate(
+        employeeId: String,
+        employeeCode: String,
+        dateKey: String,
+        eventType: AttendanceEventType
+    ): Boolean = findCompletedAttendanceLogForDate(
+        employeeId = employeeId,
+        employeeCode = employeeCode,
+        dateKey = dateKey,
+        eventType = eventType
+    ) != null
+
     /**
      * Previously calibrated a static bundled drawable for Muhammad Ansar, which could
      * cause mismatches against other employees. Clear any legacy unverified synthetic

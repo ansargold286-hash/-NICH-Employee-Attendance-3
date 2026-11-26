@@ -1,9 +1,14 @@
 package com.example
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
@@ -23,6 +28,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
@@ -37,10 +43,13 @@ import com.example.data.remote.ServerSyncClient
 import com.example.data.report.AttendanceEmailReporter
 import com.example.data.repository.AttendanceRepository
 import com.example.data.time.SntpNetworkTimeProvider
+import com.example.data.update.GitHubSafetyReport
 import com.example.data.update.GithubUpdateManager
+import com.example.data.update.MandatoryUpdateCycleManager
 import com.example.data.update.VersionMetadata
 import com.example.ui.components.AppUpdateDialog
 import com.example.ui.components.AppUpdateUiState
+import com.example.ui.components.MandatoryReinstallDialog
 import com.example.ui.screens.EmployeeRegistrationScreen
 import com.example.ui.screens.StartupPermissionGateScreen
 import com.example.ui.screens.TerminalDashboardScreen
@@ -182,7 +191,22 @@ private fun StrictBiometricTerminalShell(
     val employeesList = (employeesUi as? DataUiState.Success)?.data.orEmpty()
 
     val updateManager = remember(context) { GithubUpdateManager(context) }
+    val updateCycleManager = remember(context) { MandatoryUpdateCycleManager(context) }
     var updateUiState by remember { mutableStateOf<AppUpdateUiState>(AppUpdateUiState.Hidden) }
+    var safetyReport by remember(updateManager) {
+        mutableStateOf<GitHubSafetyReport?>(updateManager.validateStaticSafetyConfig())
+    }
+    var cycleEvaluation by remember(updateCycleManager) {
+        mutableStateOf(updateCycleManager.evaluateAndSyncCycle())
+    }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted && cycleEvaluation.isMandatoryReinstallDue) {
+            updateCycleManager.showMandatoryUpdateNotification(forceRepost = true)
+        }
+    }
 
     fun launchApkInstaller(apkFile: java.io.File) {
         runCatching {
@@ -225,24 +249,54 @@ private fun StrictBiometricTerminalShell(
         }
     }
 
-    // Check GitHub version.json silently on startup without interrupting scanning
-    LaunchedEffect(updateManager) {
-        val available = updateManager.checkForUpdate()
-        if (available != null) {
-            updateUiState = AppUpdateUiState.Available(available)
+    // Request runtime notification permission on Android 13+ so 15-day midnight notifications display cleanly
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val notifGranted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!notifGranted) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
         }
     }
 
-    // Automatically resume APK install when returning from Unknown App Sources settings
+    // Sync 15-day midnight alarm + evaluate GitHub version & release safety silently on launch
+    LaunchedEffect(updateManager, updateCycleManager) {
+        val evaluated = updateCycleManager.evaluateAndSyncCycle()
+        cycleEvaluation = evaluated
+        updateCycleManager.scheduleNextMidnightAlarm()
+        if (evaluated.isMandatoryReinstallDue) {
+            updateCycleManager.showMandatoryUpdateNotification()
+            viewModel.speakMandatoryUpdatePrompt()
+        }
+
+        val outcome = updateManager.checkForUpdateWithSafety()
+        safetyReport = outcome.safetyReport
+        if (!evaluated.isMandatoryReinstallDue && outcome.availableUpdate != null) {
+            updateUiState = AppUpdateUiState.Available(outcome.availableUpdate)
+        }
+    }
+
+    // Re-check 15-day cycle + resume Unknown App Sources install when returning to foreground
     DisposableEffect(lifecycleOwner, updateUiState) {
         val observer = LifecycleEventObserver { _, event ->
-            val current = updateUiState
-            if (event == Lifecycle.Event.ON_RESUME &&
-                current is AppUpdateUiState.NeedsInstallPermission &&
-                updateManager.canInstallPackages()
-            ) {
-                updateUiState = AppUpdateUiState.ReadyToInstall(current.metadata, current.apkFile)
-                launchApkInstaller(current.apkFile)
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val evaluated = updateCycleManager.evaluateAndSyncCycle()
+                cycleEvaluation = evaluated
+                updateCycleManager.scheduleNextMidnightAlarm()
+                if (evaluated.isMandatoryReinstallDue) {
+                    updateCycleManager.showMandatoryUpdateNotification()
+                    viewModel.speakMandatoryUpdatePrompt()
+                }
+                val current = updateUiState
+                if (current is AppUpdateUiState.NeedsInstallPermission &&
+                    updateManager.canInstallPackages()
+                ) {
+                    updateUiState = AppUpdateUiState.ReadyToInstall(current.metadata, current.apkFile)
+                    launchApkInstaller(current.apkFile)
+                }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -288,12 +342,15 @@ private fun StrictBiometricTerminalShell(
                     onCancelCnicScan = viewModel::cancelCnicStepToFaceScan,
                     onCheckUpdatesClick = {
                         coroutineScope.launch {
-                            val available = updateManager.checkForUpdate()
-                            if (available != null) {
-                                updateUiState = AppUpdateUiState.Available(available)
+                            val outcome = updateManager.checkForUpdateWithSafety()
+                            safetyReport = outcome.safetyReport
+                            if (outcome.availableUpdate != null) {
+                                updateUiState = AppUpdateUiState.Available(outcome.availableUpdate)
+                            } else if (outcome.safetyReport.hasIssues) {
+                                snackbarHostState.showSnackbar(outcome.safetyReport.headline)
                             } else {
                                 snackbarHostState.showSnackbar(
-                                    "You are running the latest version (v${BuildConfig.VERSION_NAME})."
+                                    "You are running the latest version (v${BuildConfig.VERSION_NAME}) • GitHub & AS Plus Store Sync Verified."
                                 )
                             }
                         }
@@ -303,24 +360,38 @@ private fun StrictBiometricTerminalShell(
         }
     }
 
-    AppUpdateDialog(
-        state = updateUiState,
-        onDownloadUpdate = { metadata -> startUpdateDownload(metadata) },
-        onRequestInstallPermission = {
-            runCatching {
-                context.startActivity(updateManager.buildUnknownAppSourcesIntent())
-            }
-        },
-        onInstallDownloadedApk = { apkFile ->
-            if (updateManager.canInstallPackages()) {
-                launchApkInstaller(apkFile)
-            } else {
-                val meta = (updateUiState as? AppUpdateUiState.ReadyToInstall)?.metadata
-                if (meta != null) {
-                    updateUiState = AppUpdateUiState.NeedsInstallPermission(meta, apkFile)
+    if (cycleEvaluation.isMandatoryReinstallDue) {
+        MandatoryReinstallDialog(
+            visible = true,
+            daysElapsedSinceInstall = cycleEvaluation.daysElapsedSinceInstall,
+            safetyReport = safetyReport,
+            onOpenStoreUpdate = {
+                runCatching {
+                    context.startActivity(updateCycleManager.buildStoreUpdateIntent())
                 }
             }
-        },
-        onDismiss = { updateUiState = AppUpdateUiState.Hidden }
-    )
+        )
+    } else {
+        AppUpdateDialog(
+            state = updateUiState,
+            safetyReport = safetyReport,
+            onDownloadUpdate = { metadata -> startUpdateDownload(metadata) },
+            onRequestInstallPermission = {
+                runCatching {
+                    context.startActivity(updateManager.buildUnknownAppSourcesIntent())
+                }
+            },
+            onInstallDownloadedApk = { apkFile ->
+                if (updateManager.canInstallPackages()) {
+                    launchApkInstaller(apkFile)
+                } else {
+                    val meta = (updateUiState as? AppUpdateUiState.ReadyToInstall)?.metadata
+                    if (meta != null) {
+                        updateUiState = AppUpdateUiState.NeedsInstallPermission(meta, apkFile)
+                    }
+                }
+            },
+            onDismiss = { updateUiState = AppUpdateUiState.Hidden }
+        )
+    }
 }

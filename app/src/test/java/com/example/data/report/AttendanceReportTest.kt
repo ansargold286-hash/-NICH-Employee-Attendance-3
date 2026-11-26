@@ -449,4 +449,87 @@ class AttendanceReportTest {
             cnicCardFile.delete()
         }
     }
+
+    @Test
+    fun batchConsolidatedPdf_embedsGpsLocationLiveFaceAndScannedCnicPhotos() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val liveFaceFile = java.io.File(context.cacheDir, "batch_live_face.jpg")
+        val cnicPhotoFile = java.io.File(context.cacheDir, "batch_cnic_card.jpg")
+        listOf(liveFaceFile, cnicPhotoFile).forEach { file ->
+            val bmp = android.graphics.Bitmap.createBitmap(64, 64, android.graphics.Bitmap.Config.ARGB_8888)
+            java.io.FileOutputStream(file).use { stream ->
+                bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, stream)
+            }
+            bmp.recycle()
+        }
+
+        val employee = Employee(
+            id = "emp_zara",
+            employeeCode = "NICH-5001",
+            name = "Zara Khan",
+            department = "Radiology",
+            cnicNumber = "42101-7777777-7",
+            cnicName = "Zara Khan",
+            cnicPhotoPath = cnicPhotoFile.absolutePath
+        )
+        val dateKey = "2026-11-19"
+        val checkIn = AttendanceLog(
+            id = "batch_log_in",
+            employeeId = employee.id,
+            employeeCode = employee.employeeCode,
+            employeeName = employee.name,
+            eventType = AttendanceEventType.CHECK_IN.wireValue,
+            loggedTimeLabel = "09:00:00 AM",
+            loggedDateKey = dateKey,
+            gpsCoordinates = "24.852000, 67.043900 (±7m)",
+            locationAddress = "NICH Radiology Wing, Karachi"
+        )
+        val checkOut = AttendanceLog(
+            id = "batch_log_out",
+            employeeId = employee.id,
+            employeeCode = employee.employeeCode,
+            employeeName = employee.name,
+            eventType = AttendanceEventType.CHECK_OUT.wireValue,
+            loggedTimeLabel = "05:00:00 PM",
+            loggedDateKey = dateKey,
+            gpsCoordinates = "24.852010, 67.043915 (±6m)",
+            locationAddress = "NICH Radiology Wing, Karachi",
+            matchedCnicNumber = "42101-7777777-7",
+            matchedCnicName = "Zara Khan"
+        )
+
+        val summary = AttendancePdfGenerator.buildBatchReportSummary(
+            employees = listOf(employee),
+            logs = listOf(checkIn, checkOut),
+            dateKey = dateKey,
+            selfiePathsByLogId = mapOf(checkOut.id to liveFaceFile.absolutePath),
+            cnicPhotoPathsByLogId = mapOf(checkOut.id to cnicPhotoFile.absolutePath)
+        )
+
+        assertEquals("24.852010, 67.043915 (±6m)", summary.rows.single().gpsCoordinates)
+        assertEquals("NICH Radiology Wing, Karachi", summary.rows.single().locationAddress)
+        assertEquals(liveFaceFile.absolutePath, summary.rows.single().liveSelfiePath)
+        assertEquals(cnicPhotoFile.absolutePath, summary.rows.single().cnicPhotoPath)
+        assertEquals("NICH Radiology Wing, Karachi", summary.addressSummary)
+
+        val pdfFile = AttendancePdfGenerator.generateBatchConsolidatedPdf(
+            context = context,
+            employees = listOf(employee),
+            logs = listOf(checkIn, checkOut),
+            dateKey = dateKey,
+            recipientEmail = AttendanceEmailReporter.TARGET_RECIPIENT_EMAIL,
+            selfiePathsByLogId = mapOf(checkOut.id to liveFaceFile.absolutePath),
+            cnicPhotoPathsByLogId = mapOf(checkOut.id to cnicPhotoFile.absolutePath)
+        )
+        try {
+            assertTrue(pdfFile.exists())
+            assertTrue(pdfFile.length() > 200L)
+            val header = pdfFile.readBytes().copyOfRange(0, 5).toString(StandardCharsets.US_ASCII)
+            assertEquals("%PDF-", header)
+        } finally {
+            pdfFile.delete()
+            liveFaceFile.delete()
+            cnicPhotoFile.delete()
+        }
+    }
 }

@@ -123,6 +123,7 @@ fun TerminalDashboardScreen(
     val activeSteps = (terminalPhase as? TerminalUiPhase.Scanning)?.livenessSteps
         ?: listOf(LivenessDirection.CENTER_VERIFY)
     val activeStepIndex = (terminalPhase as? TerminalUiPhase.Scanning)?.currentLivenessStepIndex ?: 0
+    val faceCenterAligned = (terminalPhase as? TerminalUiPhase.Scanning)?.centerFrameAligned ?: false
     val cnicPhase = terminalPhase as? TerminalUiPhase.CnicScanning
     val scannerMode = if (cnicPhase != null) {
         BiometricScannerMode.REAR_CNIC_SCAN
@@ -146,7 +147,8 @@ fun TerminalDashboardScreen(
             modifier = Modifier.fillMaxSize(),
             scannerMode = scannerMode,
             cnicAligned = cnicAligned,
-            onCnicFrameAnalyzed = onCnicFrameAnalyzed
+            onCnicFrameAnalyzed = onCnicFrameAnalyzed,
+            faceCenterAligned = faceCenterAligned
         )
 
         // Subtle live AI voice, anti-spoofing liveness, Step-B CNIC guidance & NTP time lock pill at the top center

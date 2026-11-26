@@ -39,4 +39,17 @@
     <string name="update_later_button">Later</string>
     <string name="install_permission_required_note">Please allow \"Install unknown apps\" for NICH Employee Attendance 3 so the downloaded APK can install.</string>
     <string name="update_ready_to_install_note">APK downloaded cleanly. Tap Install Update Now if the installer did not open automatically.</string>
+    <string name="mandatory_update_notification_channel_name">App Update &amp; Reinstall Alerts</string>
+    <string name="mandatory_update_notification_channel_desc">Every 15 days midnight reminder to reinstall the latest NICH Employee Attendance 3 release.</string>
+    <string name="mandatory_update_notification_title">NICH Attendance 3 — App Update Available / نئی ایپ اپڈیٹ</string>
+    <string name="mandatory_update_notification_body">15-day update cycle reached. Uninstall this old app first, then tap Update to install the latest build from AS Plus Store.</string>
+    <string name="mandatory_reinstall_title_en">Mandatory App Update &amp; Fresh Reinstall Required</string>
+    <string name="mandatory_reinstall_title_ur">لازمی ایپ اپڈیٹ اور نیا انسٹال ضروری ہے</string>
+    <string name="mandatory_reinstall_body_en">Your 15-day scheduled app cycle is complete. Please UNINSTALL / DELETE this old app first, then open AS Plus Store and install the latest NICH Employee Attendance 3 version. This notice stays active until the old app is replaced by a fresh installation.</string>
+    <string name="mandatory_reinstall_body_ur">15 دن کا مقررہ وقت مکمل ہو چکا ہے۔ براہِ کرم پہلے اس پرانی ایپ کو موبائل سے ان انسٹال (ڈلیٹ) کریں اور پھر اسٹور لنک سے نئی ایپ انسٹال کریں۔ نئی انسٹالیشن تک یہ پیغام بند نہیں ہوگا۔</string>
+    <string name="mandatory_update_cta">Update</string>
+    <string name="mandatory_reinstall_step_hint">Step 1: Delete/Uninstall this old app  •  Step 2: Tap Update &amp; install from AS Plus Store</string>
+    <string name="github_safety_verified_badge">GitHub &amp; AS Plus Store Sync Verified</string>
+    <string name="github_safety_warning_title">GitHub / Release Safety Check</string>
+    <string name="align_face_inside_center_frame">Align your complete face inside the center blue frame first</string>
 </resources>

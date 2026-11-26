@@ -235,8 +235,43 @@ data class FaceAnalysisFrame(
     val faceCenterYNorm: Float? = null,
     val isFrontCamera: Boolean = true,
     val selfieImagePath: String? = null,
-    val qualityIssue: String? = null
+    val qualityIssue: String? = null,
+    val centerFrameAligned: Boolean = true,
+    val faceWidthNorm: Float? = null,
+    val faceHeightNorm: Float? = null
 )
+
+fun FaceAnalysisFrame.isAlignedInsideCenterFrame(): Boolean {
+    if (!faceDetected || !centerFrameAligned || !headPoseAligned || !eyesLocked) {
+        return false
+    }
+    val cx = faceCenterXNorm
+    if (cx != null && cx !in CENTER_FRAME_MIN_X..CENTER_FRAME_MAX_X) {
+        return false
+    }
+    val cy = faceCenterYNorm
+    if (cy != null && cy !in CENTER_FRAME_MIN_Y..CENTER_FRAME_MAX_Y) {
+        return false
+    }
+    val fw = faceWidthNorm
+    if (fw != null && fw !in CENTER_FRAME_MIN_WIDTH..CENTER_FRAME_MAX_WIDTH) {
+        return false
+    }
+    val fh = faceHeightNorm
+    if (fh != null && fh !in CENTER_FRAME_MIN_HEIGHT..CENTER_FRAME_MAX_HEIGHT) {
+        return false
+    }
+    return true
+}
+
+private const val CENTER_FRAME_MIN_X = 0.24f
+private const val CENTER_FRAME_MAX_X = 0.76f
+private const val CENTER_FRAME_MIN_Y = 0.22f
+private const val CENTER_FRAME_MAX_Y = 0.78f
+private const val CENTER_FRAME_MIN_WIDTH = 0.16f
+private const val CENTER_FRAME_MAX_WIDTH = 0.88f
+private const val CENTER_FRAME_MIN_HEIGHT = 0.16f
+private const val CENTER_FRAME_MAX_HEIGHT = 0.90f
 
 data class AntiSpoofingCheckResult(
     val livenessVerified: Boolean,

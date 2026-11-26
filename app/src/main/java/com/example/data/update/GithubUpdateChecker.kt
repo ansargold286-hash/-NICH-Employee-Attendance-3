@@ -26,6 +26,32 @@ data class VersionMetadata(
     val releaseNotes: String = ""
 )
 
+enum class GitHubSafetySeverity {
+    VERIFIED,
+    WARNING,
+    ERROR
+}
+
+data class GitHubSafetyReport(
+    val severity: GitHubSafetySeverity,
+    val headline: String,
+    val warnings: List<String> = emptyList(),
+    val isVersionJsonUrlValid: Boolean = true,
+    val isStoreUrlValid: Boolean = true,
+    val isReleaseSynced: Boolean = true,
+    val remoteVersionCode: Int? = null,
+    val remoteVersionName: String? = null,
+    val checkedAtMillis: Long = System.currentTimeMillis()
+) {
+    val hasIssues: Boolean
+        get() = severity != GitHubSafetySeverity.VERIFIED || warnings.isNotEmpty()
+}
+
+data class GithubCheckOutcome(
+    val availableUpdate: VersionMetadata?,
+    val safetyReport: GitHubSafetyReport
+)
+
 object VersionUpdateParser {
 
     fun isConfiguredVersionJsonUrl(rawUrl: String): Boolean {
@@ -35,7 +61,24 @@ object VersionUpdateParser {
             url.startsWith("http://", ignoreCase = true)
         if (!validScheme) return false
         return !url.contains("OWNER/REPO", ignoreCase = true) &&
-            !url.contains("YOUR_", ignoreCase = true)
+            !url.contains("YOUR_", ignoreCase = true) &&
+            !url.contains("localhost", ignoreCase = true)
+    }
+
+    fun isValidAsPlusStoreUrl(rawUrl: String): Boolean {
+        val url = rawUrl.trim()
+        if (!url.startsWith("https://", ignoreCase = true)) return false
+        return url.contains("asplusstorepk-cloud.github.io/as-plus-store", ignoreCase = true)
+    }
+
+    fun isValidGitHubApkUrl(rawUrl: String): Boolean {
+        val url = rawUrl.trim()
+        if (!url.startsWith("https://", ignoreCase = true)) return false
+        if (url.contains("OWNER/REPO", ignoreCase = true) || url.contains("YOUR_", ignoreCase = true)) {
+            return false
+        }
+        return url.endsWith(".apk", ignoreCase = true) ||
+            url.contains("/releases/download/", ignoreCase = true)
     }
 
     fun parseVersionJson(rawJson: String): VersionMetadata? {
@@ -68,24 +111,137 @@ object VersionUpdateParser {
             (metadata.apkUrl.startsWith("https://", ignoreCase = true) ||
                 metadata.apkUrl.startsWith("http://", ignoreCase = true))
     }
+
+    fun evaluateGitHubSafety(
+        versionJsonUrl: String,
+        storeUrl: String,
+        currentVersionCode: Int,
+        currentVersionName: String,
+        parsedMetadata: VersionMetadata? = null,
+        httpStatusCode: Int? = null,
+        networkError: String? = null
+    ): GitHubSafetyReport {
+        val jsonUrlOk = isConfiguredVersionJsonUrl(versionJsonUrl) &&
+            versionJsonUrl.trim().startsWith("https://", ignoreCase = true)
+        val storeUrlOk = isValidAsPlusStoreUrl(storeUrl)
+        val warnings = mutableListOf<String>()
+        var severity = GitHubSafetySeverity.VERIFIED
+        var releaseSynced = true
+
+        if (!jsonUrlOk) {
+            severity = GitHubSafetySeverity.ERROR
+            releaseSynced = false
+            warnings += "GitHub version.json update URL must use a valid HTTPS repository release path (found: $versionJsonUrl)."
+        }
+
+        if (!storeUrlOk) {
+            severity = GitHubSafetySeverity.ERROR
+            warnings += "AS Plus Store link must point cleanly to $AS_PLUS_STORE_URL."
+        }
+
+        if (httpStatusCode != null && httpStatusCode !in 200..299) {
+            if (severity == GitHubSafetySeverity.VERIFIED) {
+                severity = GitHubSafetySeverity.WARNING
+            }
+            releaseSynced = false
+            warnings += "GitHub Warning: Release endpoint returned HTTP $httpStatusCode. Ensure tag 'latest-apk' is published with version.json & APK."
+        }
+
+        if (!networkError.isNullOrBlank()) {
+            if (severity == GitHubSafetySeverity.VERIFIED) {
+                severity = GitHubSafetySeverity.WARNING
+            }
+            releaseSynced = false
+            warnings += "GitHub Sync Offline: Unable to reach GitHub release ($networkError). Verify branch & release sync when online."
+        }
+
+        if (httpStatusCode in 200..299 && parsedMetadata == null) {
+            severity = GitHubSafetySeverity.ERROR
+            releaseSynced = false
+            warnings += "GitHub Warning: Remote version.json is malformed or missing valid latestVersionCode / apkUrl."
+        }
+
+        if (parsedMetadata != null) {
+            val apkUrlOk = isValidGitHubApkUrl(parsedMetadata.apkUrl)
+            if (!apkUrlOk) {
+                severity = GitHubSafetySeverity.ERROR
+                releaseSynced = false
+                warnings += "GitHub Warning: Remote apkUrl is invalid or insecure (${parsedMetadata.apkUrl})."
+            }
+            if (parsedMetadata.latestVersionCode < currentVersionCode) {
+                if (severity == GitHubSafetySeverity.VERIFIED) {
+                    severity = GitHubSafetySeverity.WARNING
+                }
+                releaseSynced = false
+                warnings += "GitHub Sync Warning: Installed app (v$currentVersionName / Build $currentVersionCode) is ahead of GitHub release (v${parsedMetadata.latestVersionName} / Build ${parsedMetadata.latestVersionCode})."
+            }
+        }
+
+        val headline = when {
+            severity == GitHubSafetySeverity.ERROR ->
+                "GitHub / Release Safety Error: Invalid update configuration detected."
+            warnings.isNotEmpty() ->
+                warnings.first()
+            else ->
+                "GitHub Release & AS Plus Store Sync Verified (v$currentVersionName • Build $currentVersionCode)."
+        }
+
+        return GitHubSafetyReport(
+            severity = severity,
+            headline = headline,
+            warnings = warnings,
+            isVersionJsonUrlValid = jsonUrlOk,
+            isStoreUrlValid = storeUrlOk,
+            isReleaseSynced = releaseSynced,
+            remoteVersionCode = parsedMetadata?.latestVersionCode,
+            remoteVersionName = parsedMetadata?.latestVersionName
+        )
+    }
+
+    const val AS_PLUS_STORE_URL =
+        "https://asplusstorepk-cloud.github.io/as-plus-store/?app=61#app-61"
 }
 
 class GithubUpdateManager(
     context: Context,
     private val okHttpClient: OkHttpClient = defaultOkHttpClient(),
     private val versionJsonUrlProvider: () -> String = { DEFAULT_VERSION_JSON_URL },
-    private val currentVersionCodeProvider: () -> Int = { BuildConfig.VERSION_CODE }
+    private val storeUrlProvider: () -> String = { AS_PLUS_STORE_URL },
+    private val currentVersionCodeProvider: () -> Int = { BuildConfig.VERSION_CODE },
+    private val currentVersionNameProvider: () -> String = { BuildConfig.VERSION_NAME }
 ) {
     private val appContext = context.applicationContext
 
     fun isConfigured(): Boolean =
         VersionUpdateParser.isConfiguredVersionJsonUrl(versionJsonUrlProvider())
 
-    suspend fun checkForUpdate(): VersionMetadata? = withContext(Dispatchers.IO) {
+    fun validateStaticSafetyConfig(): GitHubSafetyReport {
+        return VersionUpdateParser.evaluateGitHubSafety(
+            versionJsonUrl = versionJsonUrlProvider().trim(),
+            storeUrl = storeUrlProvider().trim(),
+            currentVersionCode = currentVersionCodeProvider(),
+            currentVersionName = currentVersionNameProvider()
+        )
+    }
+
+    suspend fun checkForUpdate(): VersionMetadata? = checkForUpdateWithSafety().availableUpdate
+
+    suspend fun checkForUpdateWithSafety(): GithubCheckOutcome = withContext(Dispatchers.IO) {
         val url = versionJsonUrlProvider().trim()
+        val storeUrl = storeUrlProvider().trim()
+        val currentCode = currentVersionCodeProvider()
+        val currentName = currentVersionNameProvider()
+
         if (!VersionUpdateParser.isConfiguredVersionJsonUrl(url)) {
-            return@withContext null
+            val report = VersionUpdateParser.evaluateGitHubSafety(
+                versionJsonUrl = url,
+                storeUrl = storeUrl,
+                currentVersionCode = currentCode,
+                currentVersionName = currentName
+            )
+            return@withContext GithubCheckOutcome(availableUpdate = null, safetyReport = report)
         }
+
         try {
             val request = Request.Builder()
                 .url(url)
@@ -96,19 +252,42 @@ class GithubUpdateManager(
             okHttpClient.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
                     Log.w(TAG, "Update metadata check returned HTTP ${response.code}")
-                    return@withContext null
+                    val report = VersionUpdateParser.evaluateGitHubSafety(
+                        versionJsonUrl = url,
+                        storeUrl = storeUrl,
+                        currentVersionCode = currentCode,
+                        currentVersionName = currentName,
+                        httpStatusCode = response.code
+                    )
+                    return@withContext GithubCheckOutcome(availableUpdate = null, safetyReport = report)
                 }
                 val body = response.body?.string().orEmpty()
-                val parsed = VersionUpdateParser.parseVersionJson(body) ?: return@withContext null
-                if (VersionUpdateParser.isUpdateAvailable(parsed, currentVersionCodeProvider())) {
+                val parsed = VersionUpdateParser.parseVersionJson(body)
+                val report = VersionUpdateParser.evaluateGitHubSafety(
+                    versionJsonUrl = url,
+                    storeUrl = storeUrl,
+                    currentVersionCode = currentCode,
+                    currentVersionName = currentName,
+                    parsedMetadata = parsed,
+                    httpStatusCode = response.code
+                )
+                val available = if (VersionUpdateParser.isUpdateAvailable(parsed, currentCode)) {
                     parsed
                 } else {
                     null
                 }
+                GithubCheckOutcome(availableUpdate = available, safetyReport = report)
             }
         } catch (e: Exception) {
             Log.w(TAG, "Update check skipped offline: ${e.message}")
-            null
+            val report = VersionUpdateParser.evaluateGitHubSafety(
+                versionJsonUrl = url,
+                storeUrl = storeUrl,
+                currentVersionCode = currentCode,
+                currentVersionName = currentName,
+                networkError = e.localizedMessage ?: e.javaClass.simpleName
+            )
+            GithubCheckOutcome(availableUpdate = null, safetyReport = report)
         }
     }
 
@@ -227,10 +406,18 @@ class GithubUpdateManager(
         }
     }
 
+    fun buildStoreUpdateIntent(): Intent {
+        return Intent(
+            Intent.ACTION_VIEW,
+            Uri.parse(storeUrlProvider().trim().ifBlank { AS_PLUS_STORE_URL })
+        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+
     companion object {
         private const val TAG = "GithubUpdateManager"
         const val DEFAULT_VERSION_JSON_URL =
             "https://github.com/nich-attendance/nich-attendance-3/releases/download/latest-apk/version.json"
+        const val AS_PLUS_STORE_URL = VersionUpdateParser.AS_PLUS_STORE_URL
         const val APK_UPDATES_DIR = "apk_updates"
         const val APK_MIME_TYPE = "application/vnd.android.package-archive"
 

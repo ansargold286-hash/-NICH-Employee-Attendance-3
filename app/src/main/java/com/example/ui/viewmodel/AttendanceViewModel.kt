@@ -22,6 +22,7 @@ import com.example.data.model.FaceBiometricMatcher
 import com.example.data.model.LivenessDirection
 import com.example.data.model.LivenessEvaluator
 import com.example.data.model.VerificationMethod
+import com.example.data.model.isAlignedInsideCenterFrame
 import com.example.data.remote.ServerSyncClient
 import com.example.data.report.AttendanceEmailReporter
 import com.example.data.report.EmailReportStatus
@@ -68,7 +69,8 @@ sealed interface TerminalUiPhase {
             LivenessDirection.CENTER_VERIFY
         ),
         val currentLivenessStepIndex: Int = 0,
-        val qualityHint: String? = null
+        val qualityHint: String? = null,
+        val centerFrameAligned: Boolean = false
     ) : TerminalUiPhase
 
     data class CnicScanning(
@@ -499,6 +501,7 @@ class AttendanceViewModel(
         val employeesById = offlineStore.employees.value.associateBy { it.id }
         val logsById = offlineStore.logs.value.associateBy { it.id }
         val selfieMap = offlineStore.getSelfiePathsByLogId()
+        val cnicMap = offlineStore.getCnicPhotoPathsByLogId()
         val recentLogs = offlineStore.logs.value
         val pendingCloudIds = offlineStore.pendingSyncLogIds.value
 
@@ -528,7 +531,8 @@ class AttendanceViewModel(
                     logs = dateLogs,
                     dateKey = targetDateKey,
                     selfiePathsByLogId = selfieMap,
-                    syncedToCloud = log.id !in pendingCloudIds
+                    syncedToCloud = log.id !in pendingCloudIds,
+                    cnicPhotoPathsByLogId = cnicMap
                 )
             } else {
                 val cnicPath = activeLock?.takeIf { it.logId == logId }?.cnicPhotoPath
@@ -787,36 +791,55 @@ class AttendanceViewModel(
         }
         val current = _terminalPhase.value as? TerminalUiPhase.Scanning ?: return
 
-        val livenessResult = antiSpoofingTracker.evaluate(frame)
-
-        _terminalPhase.update { phase ->
-            if (phase is TerminalUiPhase.Scanning) {
-                phase.copy(
-                    faceDetected = frame.faceDetected,
-                    eyesLocked = frame.eyesLocked,
-                    noseMustacheLocked = frame.noseMustacheLocked,
-                    jawBeardLocked = frame.jawBeardLocked,
-                    livenessVerified = livenessResult.livenessVerified,
-                    spoofSuspected = livenessResult.spoofSuspected,
-                    qualityHint = frame.qualityIssue
-                )
-            } else {
-                phase
-            }
-        }
-
         if (!frame.selfieImagePath.isNullOrBlank()) {
             latestCapturedSelfiePath = frame.selfieImagePath
         }
 
-        if (!frame.faceDetected || scanMatchInFlight) return
+        if (!frame.faceDetected || scanMatchInFlight) {
+            if (!frame.faceDetected) {
+                antiSpoofingTracker.reset()
+                consecutiveMatchCount = 0
+                lastMatchedEmployeeId = null
+                _terminalPhase.update { phase ->
+                    if (phase is TerminalUiPhase.Scanning) {
+                        phase.copy(
+                            faceDetected = false,
+                            eyesLocked = false,
+                            noseMustacheLocked = false,
+                            jawBeardLocked = false,
+                            centerFrameAligned = false,
+                            livenessVerified = false,
+                            spoofSuspected = false,
+                            qualityHint = frame.qualityIssue
+                        )
+                    } else {
+                        phase
+                    }
+                }
+            }
+            return
+        }
 
         val steps = current.livenessSteps
         val stepIndex = current.currentLivenessStepIndex.coerceIn(0, (steps.size - 1).coerceAtLeast(0))
         val activeDirection = steps.getOrElse(stepIndex) { LivenessDirection.CENTER_VERIFY }
 
-        // Evaluate directional liveness step before advancing to frontal biometric match & selfie capture
+        // Evaluate directional liveness step before advancing to center-frame liveness & biometric match
         if (activeDirection != LivenessDirection.CENTER_VERIFY) {
+            _terminalPhase.update { phase ->
+                if (phase is TerminalUiPhase.Scanning) {
+                    phase.copy(
+                        faceDetected = true,
+                        eyesLocked = frame.eyesLocked,
+                        noseMustacheLocked = frame.noseMustacheLocked,
+                        jawBeardLocked = frame.jawBeardLocked,
+                        centerFrameAligned = frame.centerFrameAligned,
+                        qualityHint = frame.qualityIssue
+                    )
+                } else {
+                    phase
+                }
+            }
             speakScanGuidance("liveness_${activeDirection.name}", VoicePromptScript.directionalLivenessPrompt(activeDirection))
             val directionPassed = LivenessEvaluator.isDirectionSatisfied(
                 direction = activeDirection,
@@ -853,19 +876,50 @@ class AttendanceViewModel(
             return
         }
 
-        // Require clean frontal alignment & locked eye landmarks for accurate recognition
-        if (!frame.headPoseAligned || !frame.eyesLocked) {
+        // Strict Center-Frame Gate: NEVER run liveness or anti-spoofing until the face is fully aligned inside the center frame
+        if (!frame.isAlignedInsideCenterFrame()) {
+            antiSpoofingTracker.reset()
             consecutiveMatchCount = 0
             lastMatchedEmployeeId = null
+            val alignmentHint = frame.qualityIssue ?: "Align your complete face inside the center blue frame"
             _terminalPhase.update { phase ->
                 if (phase is TerminalUiPhase.Scanning) {
-                    phase.copy(qualityHint = frame.qualityIssue ?: "Look straight into the camera")
+                    phase.copy(
+                        faceDetected = true,
+                        eyesLocked = frame.eyesLocked,
+                        noseMustacheLocked = frame.noseMustacheLocked,
+                        jawBeardLocked = frame.jawBeardLocked,
+                        centerFrameAligned = false,
+                        livenessVerified = false,
+                        spoofSuspected = false,
+                        qualityHint = alignmentHint
+                    )
                 } else {
                     phase
                 }
             }
             speakScanGuidance("alignment_guide", VoicePromptScript.alignmentGuidePrompt())
             return
+        }
+
+        // Only runs AFTER face is verified completely inside the center frame
+        val livenessResult = antiSpoofingTracker.evaluate(frame)
+
+        _terminalPhase.update { phase ->
+            if (phase is TerminalUiPhase.Scanning) {
+                phase.copy(
+                    faceDetected = true,
+                    eyesLocked = frame.eyesLocked,
+                    noseMustacheLocked = frame.noseMustacheLocked,
+                    jawBeardLocked = frame.jawBeardLocked,
+                    centerFrameAligned = true,
+                    livenessVerified = livenessResult.livenessVerified,
+                    spoofSuspected = livenessResult.spoofSuspected,
+                    qualityHint = frame.qualityIssue
+                )
+            } else {
+                phase
+            }
         }
 
         // Strict Anti-Spoofing Gate: reject static printed photos & mobile phone screenshots
@@ -930,6 +984,41 @@ class AttendanceViewModel(
             return
         }
 
+        // Duplicate Check-In / Check-Out Guard + Registered Profile Exact Name Voice Announcement
+        val currentCalendar = activeTimeProvider.currentCalendar()
+        val currentDateKey = AttendanceTimeRules.formatDateKey(currentCalendar)
+        val currentEventType = AttendanceTimeRules.currentEventType(currentCalendar)
+        val registeredProfile = offlineStore.employees.value.firstOrNull { it.id == match.employee.id }
+            ?: match.employee
+        if (offlineStore.hasCompletedAttendanceForDate(
+                employeeId = registeredProfile.id,
+                employeeCode = registeredProfile.employeeCode,
+                dateKey = currentDateKey,
+                eventType = currentEventType
+            )
+        ) {
+            consecutiveMatchCount = 0
+            lastMatchedEmployeeId = null
+            val duplicatePrompt = VoicePromptScript.duplicateAttendancePrompt(
+                registeredName = registeredProfile.name,
+                eventType = currentEventType
+            )
+            _terminalPhase.update { phase ->
+                if (phase is TerminalUiPhase.Scanning) {
+                    phase.copy(qualityHint = duplicatePrompt)
+                } else {
+                    phase
+                }
+            }
+            speakScanGuidance(
+                key = "duplicate_${registeredProfile.id}_${currentEventType.wireValue}",
+                message = duplicatePrompt,
+                minIntervalMs = 4_500L,
+                urgent = true
+            )
+            return
+        }
+
         val nowMs = System.currentTimeMillis()
         if (sameEmployeeCooldownMs > 0L &&
             match.employee.id == lastVerifiedEmployeeId &&
@@ -960,15 +1049,15 @@ class AttendanceViewModel(
             val capturedSelfie = frame.selfieImagePath ?: latestCapturedSelfiePath
 
             _terminalPhase.value = TerminalUiPhase.CnicScanning(
-                employee = match.employee,
+                employee = registeredProfile,
                 faceConfidenceScore = match.confidencePercent,
                 verificationMethod = method,
                 liveSelfiePath = capturedSelfie,
                 cameraReady = false,
-                statusHeadline = "STEP B • HOLD ${match.employee.name.uppercase()} CNIC INSIDE GREEN FRAME"
+                statusHeadline = "STEP B • HOLD ${registeredProfile.name.uppercase()} CNIC INSIDE GREEN FRAME"
             )
             voiceSpeaker.speak(
-                VoicePromptScript.switchToCnicStepPrompt(match.employee.name),
+                VoicePromptScript.switchToCnicStepPrompt(registeredProfile.name),
                 flush = true
             )
         }
@@ -1087,6 +1176,32 @@ class AttendanceViewModel(
         val eventType = explicitEventType ?: AttendanceTimeRules.currentEventType(now)
         val timeLabel = AttendanceTimeRules.formatTimeLabel(now)
         val dateKey = AttendanceTimeRules.formatDateKey(now)
+        val registeredProfile = offlineStore.employees.value.firstOrNull { it.id == employee.id }
+            ?: employee
+        if (offlineStore.hasCompletedAttendanceForDate(
+                employeeId = registeredProfile.id,
+                employeeCode = registeredProfile.employeeCode,
+                dateKey = dateKey,
+                eventType = eventType
+            )
+        ) {
+            cnicCommitInFlight = false
+            scanMatchInFlight = false
+            val duplicatePrompt = VoicePromptScript.duplicateAttendancePrompt(
+                registeredName = registeredProfile.name,
+                eventType = eventType
+            )
+            voiceSpeaker.speak(duplicatePrompt, flush = true)
+            _terminalPhase.value = TerminalUiPhase.Scanning(
+                attempt = 1,
+                statusHeadline = "TERMINAL SCANNER ACTIVE",
+                cameraReady = true,
+                livenessSteps = listOf(LivenessDirection.CENTER_VERIFY),
+                currentLivenessStepIndex = 0,
+                qualityHint = duplicatePrompt
+            )
+            return
+        }
         val locationSnapshot = runCatching { locationProvider.captureCurrentLocation() }
             .getOrNull()
 
@@ -1293,6 +1408,7 @@ class AttendanceViewModel(
                         .ifEmpty { offlineStore.employees.value }
                     val dateLogsSnapshot = recentLogsSnapshot.filter { it.loggedDateKey == dateKey }
                     val selfiesSnapshot = offlineStore.getSelfiePathsByLogId()
+                    val cnicPhotosSnapshot = offlineStore.getCnicPhotoPathsByLogId()
                     pdfPreGenJob?.cancel()
                     pdfPreGenJob = viewModelScope.launch {
                         runCatching {
@@ -1301,7 +1417,8 @@ class AttendanceViewModel(
                                     employees = batchEmployees,
                                     logs = dateLogsSnapshot,
                                     dateKey = dateKey,
-                                    selfiePathsByLogId = selfiesSnapshot
+                                    selfiePathsByLogId = selfiesSnapshot,
+                                    cnicPhotoPathsByLogId = cnicPhotosSnapshot
                                 )
                             } else {
                                 reporter.generateReportPdfFile(
@@ -1455,12 +1572,14 @@ class AttendanceViewModel(
                             .ifEmpty { offlineStore.employees.value }
                         val dateLogs = snapshotLogs.filter { it.loggedDateKey == targetDateKey }
                         val selfiesMap = offlineStore.getSelfiePathsByLogId()
+                        val cnicPhotosMap = offlineStore.getCnicPhotoPathsByLogId()
                         reporter.generateAndSendBatchReport(
                             employees = batchEmployees,
                             logs = dateLogs,
                             dateKey = targetDateKey,
                             selfiePathsByLogId = selfiesMap,
-                            syncedToCloud = current.syncedToCloud
+                            syncedToCloud = current.syncedToCloud,
+                            cnicPhotoPathsByLogId = cnicPhotosMap
                         )
                     } else {
                         reporter.generateAndSendReport(
@@ -1504,13 +1623,15 @@ class AttendanceViewModel(
                             .ifEmpty { offlineStore.employees.value }
                         val dateLogs = snapshotLogs.filter { it.loggedDateKey == targetDateKey }
                         val selfiesMap = offlineStore.getSelfiePathsByLogId()
+                        val cnicPhotosMap = offlineStore.getCnicPhotoPathsByLogId()
 
                         val pdfFile = existingPdf ?: if (current.isBatchMode) {
                             reporter.generateBatchReportPdfFile(
                                 employees = batchEmployees,
                                 logs = dateLogs,
                                 dateKey = targetDateKey,
-                                selfiePathsByLogId = selfiesMap
+                                selfiePathsByLogId = selfiesMap,
+                                cnicPhotoPathsByLogId = cnicPhotosMap
                             )
                         } else {
                             reporter.generateReportPdfFile(
@@ -1770,6 +1891,7 @@ class AttendanceViewModel(
             .ifEmpty { offlineStore.employees.value }
         val dateLogs = offlineStore.logs.value.filter { it.loggedDateKey == dateKey }
         val selfiesMap = offlineStore.getSelfiePathsByLogId()
+        val cnicPhotosMap = offlineStore.getCnicPhotoPathsByLogId()
         emailDispatchJob?.cancel()
         emailDispatchJob = viewModelScope.launch {
             val outcome = reporter.generateAndSendBatchReport(
@@ -1777,7 +1899,8 @@ class AttendanceViewModel(
                 logs = dateLogs,
                 dateKey = dateKey,
                 selfiePathsByLogId = selfiesMap,
-                syncedToCloud = syncedToCloud
+                syncedToCloud = syncedToCloud,
+                cnicPhotoPathsByLogId = cnicPhotosMap
             )
             if (outcome == EmailReportStatus.QUEUED_OFFLINE) {
                 offlineStore.markEmailPending(logId)
@@ -1946,6 +2069,15 @@ class AttendanceViewModel(
         } else {
             TerminalUiPhase.Ready
         }
+    }
+
+    fun speakMandatoryUpdatePrompt() {
+        speakScanGuidance(
+            key = "mandatory_update_cycle",
+            message = VoicePromptScript.mandatory15DayReinstallPrompt(),
+            minIntervalMs = 15_000L,
+            urgent = true
+        )
     }
 
     override fun onCleared() {

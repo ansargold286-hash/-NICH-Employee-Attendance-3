@@ -170,6 +170,23 @@ object VoicePromptScript {
         "Attendance email and PDF report sent successfully. Terminal unlocked."
     }
 
+    fun duplicateAttendancePrompt(
+        registeredName: String,
+        eventType: AttendanceEventType
+    ): String {
+        val exactName = formatExactRegisteredName(registeredName)
+        val actionLabel = if (eventType == AttendanceEventType.CHECK_IN) "check-in" else "check-out"
+        return "$exactName, your $actionLabel has already been recorded today. Duplicate $actionLabel is blocked."
+    }
+
+    fun mandatory15DayReinstallPrompt(): String =
+        "App update required. Your 15 day cycle is complete. Please delete and uninstall this old app first, then tap Update to install the new version from AS Plus Store."
+
+    private fun formatExactRegisteredName(rawName: String): String {
+        val stripped = BidiTextHelper.stripBidiControls(rawName).trim()
+        return stripped.ifBlank { "Employee" }
+    }
+
     private fun formatSpokenName(rawName: String): String {
         val stripped = BidiTextHelper.stripBidiControls(rawName).trim()
         val parenMatch = Regex("""\(([^)]+)\)""").find(stripped)

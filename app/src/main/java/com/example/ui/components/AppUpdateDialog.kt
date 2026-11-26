@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -9,12 +10,17 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.InstallMobile
 import androidx.compose.material.icons.rounded.SecurityUpdateWarning
 import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -31,10 +37,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import com.example.BuildConfig
 import com.example.R
+import com.example.data.update.GitHubSafetyReport
+import com.example.data.update.GitHubSafetySeverity
+import com.example.data.update.GithubUpdateManager
 import com.example.data.update.VersionMetadata
 import com.example.ui.theme.NeonAmber
 import com.example.ui.theme.NeonCyan
@@ -80,7 +91,8 @@ fun AppUpdateDialog(
     onDownloadUpdate: (VersionMetadata) -> Unit,
     onRequestInstallPermission: () -> Unit,
     onInstallDownloadedApk: (File) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    safetyReport: GitHubSafetyReport? = null
 ) {
     val metadata = when (state) {
         AppUpdateUiState.Hidden -> return
@@ -154,6 +166,10 @@ fun AppUpdateDialog(
                             color = NeonGreen
                         )
                     }
+                }
+
+                if (safetyReport != null) {
+                    GitHubSafetyStatusCard(report = safetyReport)
                 }
 
                 if (metadata.releaseNotes.isNotBlank()) {
@@ -343,6 +359,211 @@ fun AppUpdateDialog(
             }
         }
     )
+}
+
+@Composable
+fun MandatoryReinstallDialog(
+    visible: Boolean,
+    daysElapsedSinceInstall: Int,
+    onOpenStoreUpdate: () -> Unit,
+    safetyReport: GitHubSafetyReport? = null
+) {
+    if (!visible) return
+
+    BackHandler(enabled = true) { /* Strictly non-dismissible until fresh app reinstall */ }
+
+    AlertDialog(
+        onDismissRequest = { /* Strictly non-dismissible until fresh app reinstall */ },
+        properties = DialogProperties(
+            dismissOnBackPress = false,
+            dismissOnClickOutside = false
+        ),
+        containerColor = ObsidianSurface,
+        titleContentColor = TextPrimary,
+        textContentColor = TextSecondary,
+        shape = RoundedCornerShape(24.dp),
+        modifier = Modifier.testTag("mandatory_reinstall_dialog"),
+        icon = {
+            Icon(
+                imageVector = Icons.Rounded.SecurityUpdateWarning,
+                contentDescription = stringResource(R.string.mandatory_reinstall_title_en),
+                tint = NeonAmber,
+                modifier = Modifier.size(38.dp)
+            )
+        },
+        title = {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.mandatory_reinstall_title_ur),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = NeonAmber,
+                    textAlign = TextAlign.Center
+                )
+                Text(
+                    text = stringResource(R.string.mandatory_reinstall_title_en),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = TextPrimary,
+                    textAlign = TextAlign.Center
+                )
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = NeonAmber.copy(alpha = 0.14f),
+                    border = BorderStroke(1.dp, NeonAmber.copy(alpha = 0.65f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "15-Day Midnight Cycle Active (${daysElapsedSinceInstall.coerceAtLeast(15)} days since install) • AS Plus Limited",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = NeonAmber,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                    )
+                }
+
+                Text(
+                    text = stringResource(R.string.mandatory_reinstall_body_ur),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextPrimary,
+                    fontWeight = FontWeight.Medium,
+                    textAlign = TextAlign.End,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Text(
+                    text = stringResource(R.string.mandatory_reinstall_body_en),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
+                )
+
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = ObsidianElevated,
+                    border = BorderStroke(1.dp, NeonCyan.copy(alpha = 0.45f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.mandatory_reinstall_step_hint),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = NeonCyan,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = GithubUpdateManager.AS_PLUS_STORE_URL,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextSecondary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                if (safetyReport != null) {
+                    GitHubSafetyStatusCard(report = safetyReport)
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onOpenStoreUpdate,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = NeonGreen,
+                    contentColor = ObsidianVoid
+                ),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .minimumInteractiveComponentSize()
+                    .testTag("mandatory_store_update_button")
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = stringResource(R.string.mandatory_update_cta),
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        },
+        dismissButton = null
+    )
+}
+
+@Composable
+private fun GitHubSafetyStatusCard(report: GitHubSafetyReport) {
+    val accent = when (report.severity) {
+        GitHubSafetySeverity.VERIFIED -> NeonGreen
+        GitHubSafetySeverity.WARNING -> NeonAmber
+        GitHubSafetySeverity.ERROR -> NeonRed
+    }
+    val icon = when (report.severity) {
+        GitHubSafetySeverity.VERIFIED -> Icons.Rounded.VerifiedUser
+        GitHubSafetySeverity.WARNING,
+        GitHubSafetySeverity.ERROR -> Icons.Rounded.WarningAmber
+    }
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = accent.copy(alpha = 0.12f),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.55f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("github_safety_status_card")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = stringResource(R.string.github_safety_warning_title),
+                tint = accent,
+                modifier = Modifier.size(18.dp)
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = if (report.hasIssues) {
+                        stringResource(R.string.github_safety_warning_title)
+                    } else {
+                        stringResource(R.string.github_safety_verified_badge)
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = accent,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = report.headline,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextPrimary,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
 }
 
 private fun formatProgressBytes(downloaded: Long, total: Long): String {

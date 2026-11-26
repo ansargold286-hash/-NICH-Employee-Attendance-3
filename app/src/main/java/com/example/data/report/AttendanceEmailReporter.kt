@@ -220,7 +220,8 @@ class AttendanceEmailReporter(
         employees: List<Employee>,
         logs: List<AttendanceLog>,
         dateKey: String,
-        selfiePathsByLogId: Map<String, String> = emptyMap()
+        selfiePathsByLogId: Map<String, String> = emptyMap(),
+        cnicPhotoPathsByLogId: Map<String, String> = emptyMap()
     ): File = withContext(Dispatchers.IO) {
         val recipient = resolveRecipientEmail()
         val pdfFile = AttendancePdfGenerator.generateBatchConsolidatedPdf(
@@ -229,7 +230,8 @@ class AttendanceEmailReporter(
             logs = logs,
             dateKey = dateKey,
             recipientEmail = recipient,
-            selfiePathsByLogId = selfiePathsByLogId
+            selfiePathsByLogId = selfiePathsByLogId,
+            cnicPhotoPathsByLogId = cnicPhotoPathsByLogId
         )
         pruneOldCachedReports(pdfFile)
         pdfFile
@@ -240,14 +242,16 @@ class AttendanceEmailReporter(
         logs: List<AttendanceLog>,
         dateKey: String,
         selfiePathsByLogId: Map<String, String> = emptyMap(),
-        syncedToCloud: Boolean = false
+        syncedToCloud: Boolean = false,
+        cnicPhotoPathsByLogId: Map<String, String> = emptyMap()
     ): EmailReportStatus = withContext(Dispatchers.IO) {
         val pdfFile = try {
             generateBatchReportPdfFile(
                 employees = employees,
                 logs = logs,
                 dateKey = dateKey,
-                selfiePathsByLogId = selfiePathsByLogId
+                selfiePathsByLogId = selfiePathsByLogId,
+                cnicPhotoPathsByLogId = cnicPhotoPathsByLogId
             )
         } catch (e: Exception) {
             Log.e(TAG, "Failed to generate consolidated batch PDF report", e)
@@ -411,6 +415,7 @@ class AttendanceEmailReporter(
             appendLine("Completed Staff Cycles: ${summary.completedCount}/${summary.totalCount}")
             appendLine("Total Team Duty Hours: ${summary.totalTeamDutyHoursLabel}")
             appendLine("GPS Coordinates: ${summary.gpsSummary}")
+            appendLine("Location Address: ${summary.addressSummary}")
             appendLine("Time Authority: ${summary.timeSourceSummary}")
             appendLine("Cloud Sync: ${if (syncedToCloud) "Cloud Firestore Live" else "Saved Offline (Queued)"}")
             if (!deviceAccountEmail.isNullOrBlank()) {
@@ -422,7 +427,7 @@ class AttendanceEmailReporter(
                 appendLine("${idx + 1}. ${row.employee.name} (${row.employee.employeeCode}) — In: ${row.checkInLabel} | Out: ${row.checkOutLabel} | Duty: ${row.dutyHoursLabel}")
             }
             appendLine()
-            appendLine("The consolidated batch PDF report for all registered employees is attached.")
+            appendLine("The consolidated batch PDF report (with live photos, scanned CNICs & GPS location) is attached.")
         }
     }
 
