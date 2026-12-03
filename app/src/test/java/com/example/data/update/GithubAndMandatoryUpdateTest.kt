@@ -48,10 +48,10 @@ class GithubAndMandatoryUpdateTest {
     }
 
     @Test
-    fun v22ReleaseConfig_preservesPackageNameAndBumpsVersionAboveV21() {
+    fun v23ReleaseConfig_preservesPackageNameAndBumpsVersionAboveV22() {
         assertEquals("com.aistudio.nichattendance.vtxkqm", BuildConfig.APPLICATION_ID)
-        assertEquals("2.2", BuildConfig.VERSION_NAME)
-        assertEquals(4, BuildConfig.VERSION_CODE)
+        assertEquals("2.3", BuildConfig.VERSION_NAME)
+        assertEquals(5, BuildConfig.VERSION_CODE)
         assertEquals(BuildConfig.VERSION_CODE, GithubUpdateManager.RELEASE_HISTORY.first().versionCode)
         assertEquals(BuildConfig.VERSION_NAME, GithubUpdateManager.RELEASE_HISTORY.first().versionName)
     }

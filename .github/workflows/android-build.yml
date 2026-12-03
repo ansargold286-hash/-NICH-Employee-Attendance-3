@@ -26,24 +26,29 @@ jobs:
 
       - name: Prepare debug signing keystore
         run: |
-          if [ -n "${{ secrets.DEBUG_KEYSTORE_BASE64 }}" ]; then
-            printf '%s' "${{ secrets.DEBUG_KEYSTORE_BASE64 }}" | tr -d '\r\n ' | base64 -d > debug.keystore
-          elif [ -f debug.keystore.base64 ]; then
+          if [ -f debug.keystore.base64 ]; then
             tr -d '\r\n ' < debug.keystore.base64 | base64 -d > debug.keystore
+            echo "Restored debug.keystore from repository debug.keystore.base64."
+          fi
+          if [ -n "${{ secrets.DEBUG_KEYSTORE_BASE64 }}" ]; then
+            printf '%s' "${{ secrets.DEBUG_KEYSTORE_BASE64 }}" | tr -d '\r\n ' | base64 -d > /tmp/secret_debug.keystore
+            SECRET_FP="$(keytool -list -v -keystore /tmp/secret_debug.keystore -storepass android -alias androiddebugkey 2>/dev/null | grep -m1 'SHA256:' | sed 's/.*SHA256:[[:space:]]*//;s/://g' | tr '[:upper:]' '[:lower:]' || true)"
+            if [ ! -s debug.keystore ] || ! keytool -list -keystore debug.keystore -storepass android -alias androiddebugkey >/dev/null 2>&1; then
+              cp /tmp/secret_debug.keystore debug.keystore
+              echo "Restored debug.keystore from GitHub Secret DEBUG_KEYSTORE_BASE64."
+            else
+              REPO_FP="$(keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey 2>/dev/null | grep -m1 'SHA256:' | sed 's/.*SHA256:[[:space:]]*//;s/://g' | tr '[:upper:]' '[:lower:]' || true)"
+              if [ -n "$SECRET_FP" ] && [ "$SECRET_FP" != "$REPO_FP" ]; then
+                echo "::warning::GitHub Secret DEBUG_KEYSTORE_BASE64 ($SECRET_FP) differs from debug.keystore.base64 ($REPO_FP). Keeping debug.keystore.base64 so GitHub & AI Studio builds share one signing key."
+              fi
+            fi
+            rm -f /tmp/secret_debug.keystore
           fi
           if [ ! -s debug.keystore ] || ! keytool -list -keystore debug.keystore -storepass android -alias androiddebugkey >/dev/null 2>&1; then
-            rm -f debug.keystore
-            keytool -genkeypair -v \
-              -keystore debug.keystore \
-              -storepass android \
-              -alias androiddebugkey \
-              -keypass android \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US"
+            echo "::error::Missing or invalid debug.keystore.base64 / DEBUG_KEYSTORE_BASE64. Refusing to generate a random keystore because mismatched keys cause 'App not installed as package conflicts with an existing package' on updates."
+            exit 1
           fi
-          keytool -list -keystore debug.keystore -storepass android -alias androiddebugkey
+          keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey | grep -E 'Alias name:|Valid from:|SHA1:|SHA256:'
 
       - name: Ensure Secrets Gradle .env exists & bind repository update URL
         run: |
@@ -98,6 +103,13 @@ jobs:
 
           "$BUILD_TOOLS_DIR/zipalign" -c -v 4 "$APK_SRC" | tail -n 10
           "$BUILD_TOOLS_DIR/apksigner" verify --verbose --print-certs "$APK_SRC"
+          EXPECTED_SHA256="$(keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey | grep -m1 'SHA256:' | sed 's/.*SHA256:[[:space:]]*//;s/://g' | tr '[:upper:]' '[:lower:]')"
+          ACTUAL_SHA256="$("$BUILD_TOOLS_DIR/apksigner" verify --print-certs "$APK_SRC" | grep -m1 'SHA-256 digest:' | sed 's/.*SHA-256 digest:[[:space:]]*//;s/://g' | tr '[:upper:]' '[:lower:]')"
+          echo "Expected Keystore SHA-256: $EXPECTED_SHA256"
+          echo "Actual APK Signer SHA-256: $ACTUAL_SHA256"
+          test -n "$EXPECTED_SHA256"
+          test "$EXPECTED_SHA256" = "$ACTUAL_SHA256"
+
           "$BUILD_TOOLS_DIR/aapt2" dump badging "$APK_SRC" | head -n 10
           unzip -tq "$APK_SRC"
 

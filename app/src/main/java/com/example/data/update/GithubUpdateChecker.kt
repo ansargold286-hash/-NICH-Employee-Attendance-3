@@ -551,6 +551,7 @@ class GithubUpdateManager(
             val request = Request.Builder()
                 .url(cleanUrl)
                 .header("Accept", "application/vnd.android.package-archive, application/octet-stream, */*")
+                .header("Cache-Control", "no-cache")
                 .get()
                 .build()
             okHttpClient.newCall(request).execute().use { response ->
@@ -689,15 +690,17 @@ class GithubUpdateManager(
                 pm.getPackageArchiveInfo(
                     apkFile.absolutePath,
                     PackageManager.PackageInfoFlags.of(
-                        PackageManager.GET_SIGNING_CERTIFICATES.toLong()
+                        (PackageManager.GET_SIGNING_CERTIFICATES or PackageManager.GET_SIGNATURES).toLong()
                     )
                 ) ?: pm.getPackageArchiveInfo(
                     apkFile.absolutePath,
                     PackageManager.PackageInfoFlags.of(0L)
                 )
             } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                pm.getPackageArchiveInfo(apkFile.absolutePath, PackageManager.GET_SIGNING_CERTIFICATES)
-                    ?: pm.getPackageArchiveInfo(apkFile.absolutePath, 0)
+                pm.getPackageArchiveInfo(
+                    apkFile.absolutePath,
+                    PackageManager.GET_SIGNING_CERTIFICATES or PackageManager.GET_SIGNATURES
+                ) ?: pm.getPackageArchiveInfo(apkFile.absolutePath, 0)
             } else {
                 pm.getPackageArchiveInfo(apkFile.absolutePath, PackageManager.GET_SIGNATURES)
                     ?: pm.getPackageArchiveInfo(apkFile.absolutePath, 0)
@@ -715,11 +718,14 @@ class GithubUpdateManager(
                 pm.getPackageInfo(
                     appContext.packageName,
                     PackageManager.PackageInfoFlags.of(
-                        PackageManager.GET_SIGNING_CERTIFICATES.toLong()
+                        (PackageManager.GET_SIGNING_CERTIFICATES or PackageManager.GET_SIGNATURES).toLong()
                     )
                 )
             } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                pm.getPackageInfo(appContext.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+                pm.getPackageInfo(
+                    appContext.packageName,
+                    PackageManager.GET_SIGNING_CERTIFICATES or PackageManager.GET_SIGNATURES
+                )
             } else {
                 pm.getPackageInfo(appContext.packageName, PackageManager.GET_SIGNATURES)
             }
@@ -820,9 +826,15 @@ class GithubUpdateManager(
 
         val RELEASE_HISTORY: List<ReleaseChangeEntry> = listOf(
             ReleaseChangeEntry(
+                versionCode = 5,
+                versionName = "2.3",
+                title = "Current Release • v2.3 (Build 5)",
+                summary = "Unified signing key enforcement for smooth over-the-top GitHub APK updates, FLAG_SECURE screen capture protection, 15-day flow, and all biometric/CNIC/PDF features intact."
+            ),
+            ReleaseChangeEntry(
                 versionCode = 4,
                 versionName = "2.2",
-                title = "Current Release • v2.2 (Build 4)",
+                title = "Previous Update • v2.2 (Build 4)",
                 summary = "Screen capture, screenshot, screen recording & casting protection (FLAG_SECURE) across all screens, camera scanners, dialogs, and sheets; automated GitHub updates & 15-day flow intact."
             ),
             ReleaseChangeEntry(
