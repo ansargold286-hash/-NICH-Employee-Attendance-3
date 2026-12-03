@@ -18,24 +18,30 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up JDK 17
+      - name: Set up JDK 21
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 17
+          java-version: '21'
 
       - name: Prepare debug signing keystore
         run: |
-          if [ -f debug.keystore.base64 ]; then
-            tr -d '\r\n ' < debug.keystore.base64 | base64 -d > debug.keystore
+          DEFAULT_DEBUG_KEYSTORE_B64='MIIKVgIBAzCCCgAGCSqGSIb3DQEHAaCCCfEEggntMIIJ6TCCBcAGCSqGSIb3DQEHAaCCBbEEggWtMIIFqTCCBaUGCyqGSIb3DQEMCgECoIIFQDCCBTwwZgYJKoZIhvcNAQUNMFkwOAYJKoZIhvcNAQUMMCsEFOjSyIRRMBUTHtsO/WStcdHpAVB5AgInEAIBIDAMBggqhkiG9w0CCQUAMB0GCWCGSAFlAwQBKgQQVydIfc2KIi5Aw4/aS3MHEgSCBNCHeFdMnhbDADb4S93YEFwKhQCrN89y5r0Uenz/U7BUwljvFOloYg/fmbhBMhyzCUAxifj/yrUqVQXJxWFay6OZvpP8NnZqmEBT8THIcDKlZD2CBwoqtzyOzfKaxbfQBqROP97VBIcypx2dLYtPXXUQSbDzciPKW2Kq2h+Krdyp9YiK0nKsbCOWPMyzZzTUAEaQhsQr1PJ82aYS6GcmWRrzOy1SE2HGhes1m9RzC+2A/HR12hUUII+oWgG/Zq+MY/UW4gk7Llr5RZzVgKmP+HYbHq0fXm3EKpD8fuql3hPDPu+BXP12OzdxQkGpeUMopxajpt72GJ4FZ+aohDbr0f4zXrh2RI5O8OW6s6OZ8LMkhHcmuUvim9iIRZEjaFOEhfkvNd40YB0fKi0AiXiBoOVl2YOR/tf6qv6CFSNXkaohYayAmevIJGBaQtZEFIHMv9WZSi1/aZvfeX23R1qciWR/Knr57RQxRPgTsgIvjBgmKLjoI6ESimpNMuYpyVjHEgm1+aE936BRxlvPanfEuzeJ6i7zgD778CvRrpsbD7L3BlJIkUr4VXuZ8q+jP4DN3n4LrsED0XJ5eHw1CndgDvCKGXE29ubmPizniLdr+IMT4iSzFDYWXq6wtEzzyS9MV7iCQ0400oSw/jmUtgHnDy8EXueGhVMfqP6Dvsi4Ghoi3b0PmyWYe0JMhljGNutfnJX/gs1glMutNfZMU3k1yIN4qxuWYWZdBpXTwunv2Z/+QvtWPv7bGl862tBuiL/iWP4kfRB2vHJuLb5zDqwNcmZdUF0LMOPO+abrcQ+hyCnU/xGRSD0tMODTgi558xAEzmEjtf/8tUEGN9ADp+vBHLOhYm9WWis9FL9F6K4/1kb5OdFICgQCx40egeLYx4PwJqCzGY5ujHGAr+/HcdaOlNZBbN3AsVcITE5ZibVH6X2p5gCjdZ0jJdLNdLbw3ch5RIeqEVqFcx+B7y5EDTJc5Blv01ECsEzds7WKxyk3ptRDuiquWfYSZ7dp+F16t07HC5Dtgb7ZAzfWVolm/BpHdBqh20pN/929e74dgxmun7tO8uHUtoElk/XNFT/ID/nkJtoy37JrIytAaiiOS2szuG2/6/y3mh33BqGCddP9C4yYS0ShhsDyIJB1dN1teggJARJ0YRHimLtrEdQt8Y0MJvFILVlVh+hEBcnIj4xTU6lflZPX1KkfyGJqtud5yeaJfYtreHFGFdI5BqiZTUt7BBmxfWKyf6SOrNk4/PwwxI8IT6xAiNoK18ujBYTKpF+VxWuK7F1l8k7YUuwvW+FCMQh9jBA1GIGmNvScg7CD6ytaVtm+LZOxsombYmZcr3VzPpi3weYuee1lqR8lSTj1QkTUkFralQoGhrNovruIdGrfN05QwfZrVRJSHed4oWsDKxQeu47++a3nPUzw0RgihYDYa382RZ+Y/xRK7FYv8N04HsoNMmKMCalp7br/3zFgp2uxrsntRL3Fl3kMkhdClTlt2pSMXemlqcTDshEvCCF1bmoq4vRIV4IljHt0LZptyb9E6d7iripZeuQnLFSagVfsy9u/93LdUK5akOAVBYCTDMIRJQHM0zbFxaTtLLHqqx1KmD8Y97JMhX3f6gN2TARNdphqgp/jHLCQ9o6PKPrxSzFSMC0GCSqGSIb3DQEJFDEgHh4AYQBuAGQAcgBvAGkAZABkAGUAYgB1AGcAawBlAHkwIQYJKoZIhvcNAQkVMRQEElRpbWUgMTc5NDU3MDk0NTQ5MjCCBCEGCSqGSIb3DQEHBqCCBBIwggQOAgEAMIIEBwYJKoZIhvcNAQcBMGYGCSqGSIb3DQEFDTBZMDgGCSqGSIb3DQEFDDArBBRqhCnPxrp8EiKzz+tAZZlVs9WdkgICJxACASAwDAYIKoZIhvcNAgkFADAdBglghkgBZQMEASoEEN74NqUoaANUMYFvks5f93qAggOQ1SDFnvKIIlWQ0OmvLi+0WmpSzSjRGZyDPc/un31Qsnnz5JIcQM0MSh0Wii4fNcatHBhXxhsM2KkPdn2tMtI7drG1rNGyi/UTcRkx4jYDUxl07Si3+AlU3lLqXDeSbc1/iJ+1KR1sOlWqRXACnXM5JGDjLllUzABXKCz6Ps8Qm9Rqi9CBrSHKKE32D65SaosgcN6UQUHm41DGGlRW82Bw5sdLwOnTT8tPuoxgh+Hyxin1br9IDQyUBR9JlgyLQMszE0Vhort492DcIydcJPRbkrlbKnififI/4H9yHT/Gp85ZtkbkPclJxFZtw6aOjurpcs6SUiEq2bBUDMrAL8o/c3vk/OT0MzC92iy/lP61dIfLFiO9tUj8O3bSUTHuGxTD+gC1saDJsIrYJ+sNm7rqeE6k+fK8iifZB4NARcdbcKrXPNgyMYXrz28ZSPFYrkkSoxBtZ28NIBLwoI6PbtL5+GtAWDhFstctwW3GN3jPdnL86icSbB4655Gb0BJHXTMNvr78F3Hu3ah9Dbv0cxCnvFUn8Gj34ucNgRnosjrie3kyGNVuCmdQcDgwJG1FpLP8QorbFdH05/ts1ay52eUcVaZBBXRgf2HqCKJ0M5YGWSDlwrkX42IBbv2dyp4voryCDYs/HdIdk78ygpdt+tRQpu6CKFjXJ8jei+qdcUxE9YXuhtFgVhcj6ufD8CzzYFD5mZ67Saab23nleeYyPLHfBYgAN/LfoV+mQB2E5RVXhFJuW1uZoyRZbgdUJ/jPfRVoIPek7BnoaUrw8DXfbmq1Xfl1xa5mVhYDnNmHTVnXGWYsOi+IS9P/8CYcl7aopOdfwZoxOPW8Y7PZ6PcM4BanRwlDutKYmzMWJp5Z/LwhbiE6RxNTZzeAmj2oTgDGjiFW1ze4/3VPsLGxSEOY2WQdTXXoEG1m05/7qM8S3jfB3eo33XZWcKOfymq8OaYciNWd/8cXwh2glLGybePAAI4Krgr3bvNPP4FYaV5u7TIToB22NIrDnUhfJ26cG0rMngTolaBIW2AxU16dPCiPuJhSmw35SjCk0QcCj3TXfTvO4ICn0/Z4eO0r+R96OKIzMKbvVP+K85mqZftc76ajJv4mcEumRU0i5CM5cTr5UIAabIaVuKQ7s/VCXSmqTZss9HUZM8Vox08wQVIWSnS984YUHZkX4jhM84xloM8Rh1Mu6YjFp9XdqKPgGS9rtm1wel85ME0wMTANBglghkgBZQMEAgEFAAQgkBpev5mZuJLAA/gWD3CaQBsW9qMVCTiBtKb3V0lnUnAEFHwpIwXSxa3rjIWDgUuYMzt/qXZyAgInEA=='
+          if [ -s debug.keystore.base64 ]; then
+            tr -d '\r\n ' < debug.keystore.base64 | base64 -d > debug.keystore || true
             echo "Restored debug.keystore from repository debug.keystore.base64."
+          elif [ -s app/debug.keystore.base64 ]; then
+            tr -d '\r\n ' < app/debug.keystore.base64 | base64 -d > debug.keystore || true
+            echo "Restored debug.keystore from app/debug.keystore.base64."
           fi
           if [ -n "${{ secrets.DEBUG_KEYSTORE_BASE64 }}" ]; then
-            printf '%s' "${{ secrets.DEBUG_KEYSTORE_BASE64 }}" | tr -d '\r\n ' | base64 -d > /tmp/secret_debug.keystore
+            printf '%s' "${{ secrets.DEBUG_KEYSTORE_BASE64 }}" | tr -d '\r\n ' | base64 -d > /tmp/secret_debug.keystore || true
             SECRET_FP="$(keytool -list -v -keystore /tmp/secret_debug.keystore -storepass android -alias androiddebugkey 2>/dev/null | grep -m1 'SHA256:' | sed 's/.*SHA256:[[:space:]]*//;s/://g' | tr '[:upper:]' '[:lower:]' || true)"
             if [ ! -s debug.keystore ] || ! keytool -list -keystore debug.keystore -storepass android -alias androiddebugkey >/dev/null 2>&1; then
-              cp /tmp/secret_debug.keystore debug.keystore
-              echo "Restored debug.keystore from GitHub Secret DEBUG_KEYSTORE_BASE64."
+              if [ -s /tmp/secret_debug.keystore ] && keytool -list -keystore /tmp/secret_debug.keystore -storepass android -alias androiddebugkey >/dev/null 2>&1; then
+                cp /tmp/secret_debug.keystore debug.keystore
+                echo "Restored debug.keystore from GitHub Secret DEBUG_KEYSTORE_BASE64."
+              fi
             else
               REPO_FP="$(keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey 2>/dev/null | grep -m1 'SHA256:' | sed 's/.*SHA256:[[:space:]]*//;s/://g' | tr '[:upper:]' '[:lower:]' || true)"
               if [ -n "$SECRET_FP" ] && [ "$SECRET_FP" != "$REPO_FP" ]; then
@@ -45,19 +51,18 @@ jobs:
             rm -f /tmp/secret_debug.keystore
           fi
           if [ ! -s debug.keystore ] || ! keytool -list -keystore debug.keystore -storepass android -alias androiddebugkey >/dev/null 2>&1; then
-            echo "::error::Missing or invalid debug.keystore.base64 / DEBUG_KEYSTORE_BASE64. Refusing to generate a random keystore because mismatched keys cause 'App not installed as package conflicts with an existing package' on updates."
-            exit 1
+            printf '%s' "$DEFAULT_DEBUG_KEYSTORE_B64" | tr -d '\r\n ' | base64 -d > debug.keystore
+            echo "Restored canonical project debug.keystore fallback (matching AI Studio signing key)."
           fi
           keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey | grep -E 'Alias name:|Valid from:|SHA1:|SHA256:'
 
       - name: Ensure Secrets Gradle .env exists & bind repository update URL
         run: |
+          if [ ! -f .env.example ]; then
+            printf 'SMTP_EMAIL=Nichemployeeattendance@gmail.com\nSMTP_APP_PASSWORD=MY_GMAIL_APP_PASSWORD\nSERVER_API_URL=https://YOUR_PROJECT_REF.supabase.co\nSUPABASE_PUBLISHABLE_KEY=YOUR_SUPABASE_PUBLISHABLE_KEY\nSUPABASE_SECRET_KEY=YOUR_SUPABASE_SECRET_KEY\n' > .env.example
+          fi
           if [ ! -f .env ]; then
-            if [ -f .env.example ]; then
-              cp .env.example .env
-            else
-              printf 'SMTP_EMAIL=Nichemployeeattendance@gmail.com\nSMTP_APP_PASSWORD=MY_GMAIL_APP_PASSWORD\n' > .env
-            fi
+            cp .env.example .env
           fi
           DEFAULT_VERSION_JSON_URL="https://github.com/${{ github.repository }}/releases/download/latest-apk/version.json"
           UPDATE_CHECKER_FILE="app/src/main/java/com/example/data/update/GithubUpdateChecker.kt"
@@ -86,7 +91,7 @@ jobs:
       - name: Set up Gradle 9.3.1
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: 9.3.1
+          gradle-version: '9.3.1'
 
       - name: Run Android Lint
         run: gradle :app:lintDebug
@@ -99,22 +104,27 @@ jobs:
           APK_SRC="app/build/outputs/apk/debug/app-debug.apk"
           test -s "$APK_SRC"
           SDK_DIR="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
-          BUILD_TOOLS_DIR="$SDK_DIR/build-tools/$(ls "$SDK_DIR/build-tools" | sort -V | tail -n1)"
+          BUILD_TOOLS_DIR="$SDK_DIR/build-tools/$(ls -1 "$SDK_DIR/build-tools" | grep -E '^[0-9]' | sort -V | tail -n1)"
 
-          "$BUILD_TOOLS_DIR/zipalign" -c -v 4 "$APK_SRC" | tail -n 10
-          "$BUILD_TOOLS_DIR/apksigner" verify --verbose --print-certs "$APK_SRC"
+          "$BUILD_TOOLS_DIR/zipalign" -c -v 4 "$APK_SRC" > /tmp/zipalign.log
+          tail -n 10 /tmp/zipalign.log
+          rm -f /tmp/zipalign.log
+
+          "$BUILD_TOOLS_DIR/apksigner" verify --verbose --print-certs "$APK_SRC" > /tmp/apksigner.log
+          cat /tmp/apksigner.log
           EXPECTED_SHA256="$(keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey | grep -m1 'SHA256:' | sed 's/.*SHA256:[[:space:]]*//;s/://g' | tr '[:upper:]' '[:lower:]')"
-          ACTUAL_SHA256="$("$BUILD_TOOLS_DIR/apksigner" verify --print-certs "$APK_SRC" | grep -m1 'SHA-256 digest:' | sed 's/.*SHA-256 digest:[[:space:]]*//;s/://g' | tr '[:upper:]' '[:lower:]')"
+          ACTUAL_SHA256="$(grep -m1 'SHA-256 digest:' /tmp/apksigner.log | sed 's/.*SHA-256 digest:[[:space:]]*//;s/://g' | tr '[:upper:]' '[:lower:]')"
+          rm -f /tmp/apksigner.log
           echo "Expected Keystore SHA-256: $EXPECTED_SHA256"
           echo "Actual APK Signer SHA-256: $ACTUAL_SHA256"
           test -n "$EXPECTED_SHA256"
           test "$EXPECTED_SHA256" = "$ACTUAL_SHA256"
 
           "$BUILD_TOOLS_DIR/aapt2" dump badging "$APK_SRC" | head -n 10
-          unzip -tq "$APK_SRC"
+          python3 -m zipfile -t "$APK_SRC"
 
-          VERSION_CODE="$(grep -m1 'versionCode' app/build.gradle.kts | sed -E 's/.*=[[:space:]]*([0-9]+).*/\1/' || echo '2')"
-          VERSION_NAME="$(grep -m1 'versionName' app/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/' || echo '2.0')"
+          VERSION_CODE="$(grep -m1 'versionCode' app/build.gradle.kts | sed -E 's/.*=[[:space:]]*([0-9]+).*/\1/' || echo '5')"
+          VERSION_NAME="$(grep -m1 'versionName' app/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/' || echo '2.3')"
           PACKAGE_ID="$(grep -m1 'applicationId' app/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/' || true)"
           echo "Verified Package ID: $PACKAGE_ID (v$VERSION_NAME / Build $VERSION_CODE)"
           test "$PACKAGE_ID" = "com.aistudio.nichattendance.vtxkqm"
@@ -128,8 +138,12 @@ jobs:
 
           # Create a standard PKZIP 2.0 deflate archive (no ZIP64 streaming descriptors)
           # so built-in Android & Windows extractors open it cleanly without corruption errors.
-          zip -j -6 "dist/$ZIP_NAME" "dist/$APK_NAME"
-          unzip -tq "dist/$ZIP_NAME"
+          if command -v zip >/dev/null 2>&1; then
+            zip -j -6 "dist/$ZIP_NAME" "dist/$APK_NAME"
+          else
+            python3 -c "import zipfile; z=zipfile.ZipFile('dist/${ZIP_NAME}','w',zipfile.ZIP_DEFLATED,compresslevel=6); z.write('dist/${APK_NAME}','${APK_NAME}'); z.close()"
+          fi
+          python3 -m zipfile -t "dist/$ZIP_NAME"
 
           printf '{\n  "latestVersionCode": %s,\n  "latestVersionName": "%s",\n  "apkUrl": "https://github.com/%s/releases/download/latest-apk/%s",\n  "releaseNotes": "NICH Employee Attendance 3 v%s (Build %s)"\n}\n' \
             "$VERSION_CODE" \
@@ -153,7 +167,7 @@ jobs:
             printf -- '- **Zero-Backend In-App Auto-Update:** Tapping the App Logo inside the app fetches `version.json` (and GitHub Releases `/latest` fallback), downloads `%s` directly inside the app, verifies signature & package consistency (`%s`), and launches the Android installer.\n' "$APK_NAME" "$PACKAGE_ID"
             printf -- '- **Public Repository Requirement:** Keep this GitHub repository **Public** (or ensure Release assets are publicly accessible) so employee devices can download `version.json` and APK assets without authentication blocks.\n'
             printf -- '- **Direct Android Install:** Download `%s` directly and tap to install (no ZIP extraction needed).\n' "$APK_NAME"
-            printf -- '- **Standard ZIP Archive:** `%s` is verified with `unzip -tq` (standard PKZIP format compatible with Android My Files / Files by Google / Windows Explorer).\n' "$ZIP_NAME"
+            printf -- '- **Standard ZIP Archive:** `%s` is verified as a standard PKZIP archive compatible with Android My Files / Files by Google / Windows Explorer.\n' "$ZIP_NAME"
             printf -- '- **Verified:** `apksigner verify`, `zipalign`, `aapt2 dump badging`, and `json.tool dist/version.json` all passed.\n'
             printf -- '- If Android shows *"App not installed / package conflicts"*, uninstall any older build signed with a different key once before installing.\n'
           } > dist/RELEASE_NOTES.md
@@ -179,6 +193,7 @@ jobs:
               --notes-file dist/RELEASE_NOTES.md
           else
             gh release create "$TAG" "dist/${{ env.APK_NAME }}" "dist/${{ env.ZIP_NAME }}" "dist/version.json" \
+              --target "${{ github.sha }}" \
               --title "NICH Employee Attendance 3 v${{ env.VERSION_NAME }} (Direct APK)" \
               --notes-file dist/RELEASE_NOTES.md
           fi
