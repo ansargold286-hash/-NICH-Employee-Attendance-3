@@ -25,6 +25,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,6 +35,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material3.Button
@@ -52,6 +54,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -62,6 +65,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -120,7 +124,8 @@ fun BiometricCameraScanner(
     scannerMode: BiometricScannerMode = BiometricScannerMode.FRONT_FACE_LIVENESS,
     cnicAligned: Boolean = false,
     onCnicFrameAnalyzed: (CnicScanFrame) -> Unit = {},
-    faceCenterAligned: Boolean = false
+    faceCenterAligned: Boolean = false,
+    onAppLogoClick: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val appContext = context.applicationContext
@@ -502,7 +507,7 @@ fun BiometricCameraScanner(
             }
         }
 
-        // Only visible branding element: NICH Employee Attendance 3 app icon cleanly in bottom corner
+        // Interactive App Logo in bottom corner: tapping checks for updates & opens update sheet
         NichOfficialLogoBadge(
             size = 54.dp,
             cornerRadius = 14.dp,
@@ -514,6 +519,12 @@ fun BiometricCameraScanner(
                 .align(Alignment.BottomEnd)
                 .navigationBarsPadding()
                 .padding(end = 20.dp, bottom = 20.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .minimumInteractiveComponentSize()
+                .clickable(onClickLabel = "Check for app updates") {
+                    onAppLogoClick()
+                }
+                .testTag("app_logo_update_button")
         )
     }
 }

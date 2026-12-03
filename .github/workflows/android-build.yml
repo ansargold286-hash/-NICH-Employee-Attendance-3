@@ -103,6 +103,10 @@ jobs:
 
           VERSION_CODE="$(grep -m1 'versionCode' app/build.gradle.kts | sed -E 's/.*=[[:space:]]*([0-9]+).*/\1/' || echo '2')"
           VERSION_NAME="$(grep -m1 'versionName' app/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/' || echo '2.0')"
+          PACKAGE_ID="$(grep -m1 'applicationId' app/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/' || true)"
+          echo "Verified Package ID: $PACKAGE_ID (v$VERSION_NAME / Build $VERSION_CODE)"
+          test "$PACKAGE_ID" = "com.aistudio.nichattendance.vtxkqm"
+
           APK_NAME="NICH-Attendance-3-v${VERSION_NAME}-debug.apk"
           ZIP_NAME="NICH-Attendance-3-v${VERSION_NAME}-debug-apk.zip"
 
@@ -122,6 +126,7 @@ jobs:
             "$APK_NAME" \
             "$VERSION_NAME" \
             "$VERSION_CODE" > dist/version.json
+          python3 -m json.tool dist/version.json >/dev/null
           ls -lh dist/
 
           {
@@ -132,11 +137,12 @@ jobs:
           } >> "$GITHUB_ENV"
 
           {
-            printf '## NICH Employee Attendance 3 v%s\n\n' "$VERSION_NAME"
-            printf -- '- **Direct Android Install (Recommended):** Download `%s` directly and tap to install (no ZIP extraction needed).\n' "$APK_NAME"
+            printf '## NICH Employee Attendance 3 v%s (Build %s)\n\n' "$VERSION_NAME" "$VERSION_CODE"
+            printf -- '- **Zero-Backend In-App Auto-Update:** Tapping the App Logo inside the app fetches `version.json` (and GitHub Releases `/latest` fallback), downloads `%s` directly inside the app, verifies signature & package consistency (`%s`), and launches the Android installer.\n' "$APK_NAME" "$PACKAGE_ID"
+            printf -- '- **Public Repository Requirement:** Keep this GitHub repository **Public** (or ensure Release assets are publicly accessible) so employee devices can download `version.json` and APK assets without authentication blocks.\n'
+            printf -- '- **Direct Android Install:** Download `%s` directly and tap to install (no ZIP extraction needed).\n' "$APK_NAME"
             printf -- '- **Standard ZIP Archive:** `%s` is verified with `unzip -tq` (standard PKZIP format compatible with Android My Files / Files by Google / Windows Explorer).\n' "$ZIP_NAME"
-            printf -- '- **In-App Auto-Update:** `version.json` published automatically for seamless in-app upgrades.\n'
-            printf -- '- **Verified:** `apksigner verify`, `zipalign`, and `aapt2 dump badging` all passed.\n'
+            printf -- '- **Verified:** `apksigner verify`, `zipalign`, `aapt2 dump badging`, and `json.tool dist/version.json` all passed.\n'
             printf -- '- If Android shows *"App not installed / package conflicts"*, uninstall any older build signed with a different key once before installing.\n'
           } > dist/RELEASE_NOTES.md
 

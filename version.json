@@ -1,6 +1,6 @@
 {
-  "latestVersionCode": 2,
-  "latestVersionName": "2.0",
-  "apkUrl": "https://github.com/nich-attendance/nich-attendance-3/releases/download/latest-apk/NICH-Attendance-3-v2.0-debug.apk",
-  "releaseNotes": "CNIC holder name extraction fix, live-photo-only verification card/PDF, and GitHub in-app auto-updater."
+  "latestVersionCode": 3,
+  "latestVersionName": "2.1",
+  "apkUrl": "https://github.com/nich-attendance/nich-attendance-3/releases/download/latest-apk/NICH-Attendance-3-v2.1-debug.apk",
+  "releaseNotes": "v2.1 (Build 3): App Logo update checker with in-app downloader, GitHub safety checks, fixed package/signing consistency, and 15-day update flow active."
 }

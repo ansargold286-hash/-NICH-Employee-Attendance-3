@@ -10,6 +10,8 @@ import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import com.example.ui.components.AppUpdateDialog
 import com.example.ui.components.AppUpdateUiState
+import com.example.ui.components.LogoUpdateBottomSheet
+import com.example.ui.components.LogoUpdateSheetState
 import com.example.ui.theme.NichAttendanceTheme
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -167,6 +169,56 @@ class GithubUpdateCheckerTest {
     }
 
     @Test
+    fun githubUpdateManager_rejectsCorruptNonZipApkPayload() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val htmlErrorPayload = "<html><body>404 Not Found on GitHub</body></html>".repeat(12)
+            .toByteArray(StandardCharsets.UTF_8)
+
+        val serverSocket = ServerSocket(0, 2, InetAddress.getByName("127.0.0.1"))
+        val baseUrl = "http://127.0.0.1:${serverSocket.localPort}"
+        val serverThread = Thread {
+            serverSocket.use { srv ->
+                val client = runCatching { srv.accept() }.getOrNull() ?: return@use
+                client.use { sock ->
+                    val reader = sock.getInputStream().bufferedReader(StandardCharsets.US_ASCII)
+                    while (true) {
+                        val headerLine = reader.readLine()
+                        if (headerLine.isNullOrEmpty()) break
+                    }
+                    val out = sock.getOutputStream()
+                    out.write(
+                        (
+                            "HTTP/1.1 200 OK\r\n" +
+                                "Content-Type: text/html\r\n" +
+                                "Content-Length: ${htmlErrorPayload.size}\r\n" +
+                                "Connection: close\r\n\r\n"
+                            ).toByteArray(StandardCharsets.US_ASCII)
+                    )
+                    out.write(htmlErrorPayload)
+                    out.flush()
+                }
+            }
+        }
+        serverThread.start()
+
+        try {
+            val manager = GithubUpdateManager(context = context)
+            val result = manager.downloadApk(
+                apkUrl = "$baseUrl/corrupt.apk",
+                versionName = "2.1"
+            ) { _, _, _ -> }
+            assertTrue(result.isFailure)
+            assertTrue(
+                result.exceptionOrNull()?.message.orEmpty().contains("not a valid Android APK")
+            )
+            val missingCompat = manager.verifyApkCompatibility(File(context.cacheDir, "does_not_exist.apk"))
+            assertNotNull(missingCompat)
+        } finally {
+            runCatching { serverSocket.close() }
+        }
+    }
+
+    @Test
     fun appUpdateDialog_displaysBilingualPromptAndDownloadUpdateButton() {
         val clicks = AtomicInteger(0)
         val meta = VersionMetadata(
@@ -195,5 +247,213 @@ class GithubUpdateCheckerTest {
         composeRule.onNodeWithText("Download Update").assertIsDisplayed()
         composeRule.onNodeWithTag("download_update_button").performClick()
         assertEquals(1, clicks.get())
+    }
+
+    @Test
+    fun logoUpdateBottomSheet_showsBottomUpdateButtonWhenAvailableAndInAppProgress() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val safety = GithubUpdateManager(context).validateStaticSafetyConfig()
+        val updateClicks = AtomicInteger(0)
+        val meta = VersionMetadata(
+            latestVersionCode = 4,
+            latestVersionName = "2.2",
+            apkUrl = "https://github.com/nich-attendance/nich-attendance-3/releases/download/latest-apk/NICH-Attendance-3-v2.2-debug.apk",
+            releaseNotes = "v2.2 stability patch."
+        )
+
+        composeRule.setContent {
+            NichAttendanceTheme {
+                LogoUpdateBottomSheet(
+                    state = LogoUpdateSheetState.UpdateAvailable(meta, safety),
+                    onStartUpdateDownload = { updateClicks.incrementAndGet() },
+                    onRequestInstallPermission = {},
+                    onInstallDownloadedApk = {},
+                    onRecheckUpdates = {},
+                    onOpenStoreLink = {},
+                    onDismiss = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("logo_update_bottom_sheet").assertIsDisplayed()
+        composeRule.onNodeWithTag("logo_update_available_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("logo_update_button").assertIsDisplayed()
+        composeRule.onNodeWithText("Update").assertIsDisplayed()
+        composeRule.onNodeWithTag("logo_update_button").performClick()
+        assertEquals(1, updateClicks.get())
+    }
+
+    @Test
+    fun logoUpdateBottomSheet_showsPreviousAndCurrentUpdateDetailsWhenNoUpdateAvailable() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val safety = VersionUpdateParser.evaluateGitHubSafety(
+            versionJsonUrl = GithubUpdateManager.DEFAULT_VERSION_JSON_URL,
+            storeUrl = GithubUpdateManager.AS_PLUS_STORE_URL,
+            currentVersionCode = 3,
+            currentVersionName = "2.1",
+            parsedMetadata = VersionMetadata(
+                latestVersionCode = 3,
+                latestVersionName = "2.1",
+                apkUrl = "https://github.com/nich-attendance/nich-attendance-3/releases/download/latest-apk/NICH-Attendance-3-v2.1-debug.apk",
+                releaseNotes = "v2.1 (Build 3): Current release."
+            ),
+            httpStatusCode = 200
+        )
+
+        composeRule.setContent {
+            NichAttendanceTheme {
+                LogoUpdateBottomSheet(
+                    state = LogoUpdateSheetState.UpToDate(
+                        remoteMetadata = VersionMetadata(
+                            latestVersionCode = 3,
+                            latestVersionName = "2.1",
+                            apkUrl = "https://github.com/nich-attendance/nich-attendance-3/releases/download/latest-apk/NICH-Attendance-3-v2.1-debug.apk",
+                            releaseNotes = "v2.1 (Build 3): Current release."
+                        ),
+                        safetyReport = safety
+                    ),
+                    onStartUpdateDownload = {},
+                    onRequestInstallPermission = {},
+                    onInstallDownloadedApk = {},
+                    onRecheckUpdates = {},
+                    onOpenStoreLink = {},
+                    onDismiss = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("logo_update_bottom_sheet").assertIsDisplayed()
+        composeRule.onNodeWithTag("logo_up_to_date_details").assertIsDisplayed()
+        composeRule.onNodeWithTag("logo_update_button").assertDoesNotExist()
+        composeRule.onNodeWithText("Current Release • v2.1 (Build 3)").assertIsDisplayed()
+        composeRule.onNodeWithText("Previous Update • v2.0 (Build 2)").assertIsDisplayed()
+        composeRule.onNodeWithTag("logo_recheck_updates_button").assertIsDisplayed()
+    }
+
+    @Test
+    fun versionUpdateParser_derivesAndParsesGitHubReleaseApiFallbackWithoutCustomBackend() {
+        val apiUrl = VersionUpdateParser.deriveGitHubLatestReleaseApiUrl(
+            "https://github.com/asplus-limited/nich-attendance-3/releases/download/latest-apk/version.json"
+        )
+        assertEquals(
+            "https://api.github.com/repos/asplus-limited/nich-attendance-3/releases/latest",
+            apiUrl
+        )
+        assertNull(
+            VersionUpdateParser.deriveGitHubLatestReleaseApiUrl(
+                "https://github.com/OWNER/REPO/releases/download/latest-apk/version.json"
+            )
+        )
+
+        val releaseJson = """
+            {
+              "tag_name": "v2.2",
+              "body": "versionCode: 4\nIncludes instant badge sync.",
+              "assets": [
+                {
+                  "name": "NICH-Attendance-3-v2.2-debug.apk",
+                  "browser_download_url": "https://github.com/asplus-limited/nich-attendance-3/releases/download/v2.2/NICH-Attendance-3-v2.2-debug.apk"
+                }
+              ]
+            }
+        """.trimIndent()
+        val parsed = VersionUpdateParser.parseGitHubReleaseApiJson(releaseJson, currentVersionCode = 3)
+        assertNotNull(parsed)
+        assertEquals(4, parsed?.latestVersionCode)
+        assertEquals("2.2", parsed?.latestVersionName)
+        assertTrue(parsed?.apkUrl.orEmpty().endsWith("NICH-Attendance-3-v2.2-debug.apk"))
+    }
+
+    @Test
+    fun githubUpdateManager_cleansUpPartialTempFileWhenNetworkDisconnectsMidDownload() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val partialChunk = ("PK\u0003\u0004" + "PARTIAL").toByteArray(StandardCharsets.US_ASCII)
+
+        val serverSocket = ServerSocket(0, 2, InetAddress.getByName("127.0.0.1"))
+        val baseUrl = "http://127.0.0.1:${serverSocket.localPort}"
+        val serverThread = Thread {
+            serverSocket.use { srv ->
+                val client = runCatching { srv.accept() }.getOrNull() ?: return@use
+                client.use { sock ->
+                    val reader = sock.getInputStream().bufferedReader(StandardCharsets.US_ASCII)
+                    while (true) {
+                        val headerLine = reader.readLine()
+                        if (headerLine.isNullOrEmpty()) break
+                    }
+                    val out = sock.getOutputStream()
+                    // Advertise 50,000 bytes Content-Length then close stream prematurely after tiny chunk
+                    out.write(
+                        (
+                            "HTTP/1.1 200 OK\r\n" +
+                                "Content-Type: application/vnd.android.package-archive\r\n" +
+                                "Content-Length: 50000\r\n" +
+                                "Connection: close\r\n\r\n"
+                            ).toByteArray(StandardCharsets.US_ASCII)
+                    )
+                    out.write(partialChunk)
+                    out.flush()
+                }
+            }
+        }
+        serverThread.start()
+
+        try {
+            val manager = GithubUpdateManager(context = context)
+            val result = manager.downloadApk(
+                apkUrl = "$baseUrl/incomplete.apk",
+                versionName = "2.1"
+            ) { _, _, _ -> }
+            assertTrue(result.isFailure)
+            val errMsg = result.exceptionOrNull()?.message.orEmpty()
+            assertTrue(errMsg.contains("دوبارہ کوشش کریں"))
+
+            val updatesDir = File(context.cacheDir, GithubUpdateManager.APK_UPDATES_DIR)
+            val leftoverFiles = updatesDir.listFiles().orEmpty()
+            assertTrue("Expected incomplete temp/apk files to be deleted", leftoverFiles.isEmpty())
+        } finally {
+            runCatching { serverSocket.close() }
+        }
+    }
+
+    @Test
+    fun logoUpdateBottomSheet_errorStateShowsBilingualWarningAndWorkingRetryButton() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val safety = VersionUpdateParser.evaluateGitHubSafety(
+            versionJsonUrl = GithubUpdateManager.DEFAULT_VERSION_JSON_URL,
+            storeUrl = GithubUpdateManager.AS_PLUS_STORE_URL,
+            currentVersionCode = 3,
+            currentVersionName = "2.1",
+            networkError = "Connection timed out"
+        )
+        val retryClicks = AtomicInteger(0)
+        val meta = VersionMetadata(
+            latestVersionCode = 4,
+            latestVersionName = "2.2",
+            apkUrl = "https://github.com/nich-attendance/nich-attendance-3/releases/download/latest-apk/NICH-Attendance-3-v2.2-debug.apk"
+        )
+
+        composeRule.setContent {
+            NichAttendanceTheme {
+                LogoUpdateBottomSheet(
+                    state = LogoUpdateSheetState.Error(
+                        metadata = meta,
+                        message = VersionUpdateParser.formatBilingualNetworkError("Connection timed out"),
+                        safetyReport = safety
+                    ),
+                    onStartUpdateDownload = { retryClicks.incrementAndGet() },
+                    onRequestInstallPermission = {},
+                    onInstallDownloadedApk = {},
+                    onRecheckUpdates = {},
+                    onOpenStoreLink = {},
+                    onDismiss = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("logo_update_error_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("logo_retry_button").assertIsDisplayed()
+        composeRule.onNodeWithText("Retry").assertIsDisplayed()
+        composeRule.onNodeWithTag("logo_retry_button").performClick()
+        assertEquals(1, retryClicks.get())
     }
 }

@@ -282,7 +282,11 @@ fun AppUpdateDialog(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = stringResource(R.string.download_update_button),
+                            text = if (state is AppUpdateUiState.Error) {
+                                stringResource(R.string.retry_button_label)
+                            } else {
+                                stringResource(R.string.download_update_button)
+                            },
                             fontWeight = FontWeight.Bold
                         )
                     }
@@ -511,7 +515,7 @@ fun MandatoryReinstallDialog(
 }
 
 @Composable
-private fun GitHubSafetyStatusCard(report: GitHubSafetyReport) {
+internal fun GitHubSafetyStatusCard(report: GitHubSafetyReport) {
     val accent = when (report.severity) {
         GitHubSafetySeverity.VERIFIED -> NeonGreen
         GitHubSafetySeverity.WARNING -> NeonAmber
@@ -566,7 +570,7 @@ private fun GitHubSafetyStatusCard(report: GitHubSafetyReport) {
     }
 }
 
-private fun formatProgressBytes(downloaded: Long, total: Long): String {
+internal fun formatProgressBytes(downloaded: Long, total: Long): String {
     val downMb = downloaded / (1024.0 * 1024.0)
     return if (total > 0L) {
         val totalMb = total / (1024.0 * 1024.0)

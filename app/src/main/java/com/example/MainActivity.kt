@@ -49,6 +49,8 @@ import com.example.data.update.MandatoryUpdateCycleManager
 import com.example.data.update.VersionMetadata
 import com.example.ui.components.AppUpdateDialog
 import com.example.ui.components.AppUpdateUiState
+import com.example.ui.components.LogoUpdateBottomSheet
+import com.example.ui.components.LogoUpdateSheetState
 import com.example.ui.components.MandatoryReinstallDialog
 import com.example.ui.screens.EmployeeRegistrationScreen
 import com.example.ui.screens.StartupPermissionGateScreen
@@ -67,6 +69,7 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -193,6 +196,9 @@ private fun StrictBiometricTerminalShell(
     val updateManager = remember(context) { GithubUpdateManager(context) }
     val updateCycleManager = remember(context) { MandatoryUpdateCycleManager(context) }
     var updateUiState by remember { mutableStateOf<AppUpdateUiState>(AppUpdateUiState.Hidden) }
+    var logoUpdateSheetState by remember { mutableStateOf<LogoUpdateSheetState>(LogoUpdateSheetState.Hidden) }
+    var logoOperationJob by remember { mutableStateOf<Job?>(null) }
+    var dialogDownloadJob by remember { mutableStateOf<Job?>(null) }
     var safetyReport by remember(updateManager) {
         mutableStateOf<GitHubSafetyReport?>(updateManager.validateStaticSafetyConfig())
     }
@@ -208,14 +214,64 @@ private fun StrictBiometricTerminalShell(
         }
     }
 
-    fun launchApkInstaller(apkFile: java.io.File) {
+    fun launchApkInstaller(apkFile: java.io.File, metadata: VersionMetadata? = null, fromLogoSheet: Boolean = false) {
+        val compatIssue = updateManager.verifyApkCompatibility(apkFile)
+        if (compatIssue != null) {
+            if (fromLogoSheet) {
+                logoUpdateSheetState = LogoUpdateSheetState.Error(
+                    metadata = metadata,
+                    message = compatIssue,
+                    safetyReport = safetyReport ?: updateManager.validateStaticSafetyConfig()
+                )
+            } else if (metadata != null) {
+                updateUiState = AppUpdateUiState.Error(metadata, compatIssue)
+            }
+            return
+        }
         runCatching {
             context.startActivity(updateManager.buildInstallApkIntent(apkFile))
+        }.onFailure { err ->
+            val msg = err.localizedMessage ?: "Unable to open Android Package Installer."
+            if (fromLogoSheet) {
+                logoUpdateSheetState = LogoUpdateSheetState.Error(
+                    metadata = metadata,
+                    message = msg,
+                    safetyReport = safetyReport ?: updateManager.validateStaticSafetyConfig()
+                )
+            } else if (metadata != null) {
+                updateUiState = AppUpdateUiState.Error(metadata, msg)
+            }
+        }
+    }
+
+    fun openLogoUpdateCheckSheet() {
+        logoOperationJob?.cancel()
+        val initialSafety = safetyReport ?: updateManager.validateStaticSafetyConfig()
+        logoUpdateSheetState = LogoUpdateSheetState.Checking(initialSafety)
+        logoOperationJob = coroutineScope.launch {
+            val outcome = updateManager.checkForUpdateWithSafety()
+            safetyReport = outcome.safetyReport
+            logoUpdateSheetState = when {
+                outcome.availableUpdate != null -> LogoUpdateSheetState.UpdateAvailable(
+                    metadata = outcome.availableUpdate,
+                    safetyReport = outcome.safetyReport
+                )
+                !outcome.checkErrorMessage.isNullOrBlank() -> LogoUpdateSheetState.Error(
+                    metadata = null,
+                    message = outcome.checkErrorMessage,
+                    safetyReport = outcome.safetyReport
+                )
+                else -> LogoUpdateSheetState.UpToDate(
+                    remoteMetadata = outcome.remoteMetadata,
+                    safetyReport = outcome.safetyReport
+                )
+            }
         }
     }
 
     fun startUpdateDownload(metadata: VersionMetadata) {
-        coroutineScope.launch {
+        dialogDownloadJob?.cancel()
+        dialogDownloadJob = coroutineScope.launch {
             updateUiState = AppUpdateUiState.Downloading(
                 metadata = metadata,
                 progressPercent = 0,
@@ -236,14 +292,64 @@ private fun StrictBiometricTerminalShell(
             result.onSuccess { apkFile ->
                 if (updateManager.canInstallPackages()) {
                     updateUiState = AppUpdateUiState.ReadyToInstall(metadata, apkFile)
-                    launchApkInstaller(apkFile)
+                    launchApkInstaller(apkFile, metadata, fromLogoSheet = false)
                 } else {
                     updateUiState = AppUpdateUiState.NeedsInstallPermission(metadata, apkFile)
                 }
             }.onFailure { err ->
+                updateManager.cleanUpIncompleteUpdateFiles()
                 updateUiState = AppUpdateUiState.Error(
                     metadata = metadata,
                     message = err.localizedMessage ?: "Failed to download APK update."
+                )
+            }
+        }
+    }
+
+    fun startLogoSheetDownload(metadata: VersionMetadata) {
+        logoOperationJob?.cancel()
+        val currentSafety = safetyReport ?: updateManager.validateStaticSafetyConfig()
+        logoOperationJob = coroutineScope.launch {
+            logoUpdateSheetState = LogoUpdateSheetState.Downloading(
+                metadata = metadata,
+                progressPercent = 0,
+                downloadedBytes = 0L,
+                totalBytes = -1L,
+                safetyReport = currentSafety
+            )
+            val result = updateManager.downloadApk(
+                apkUrl = metadata.apkUrl,
+                versionName = metadata.latestVersionName
+            ) { percent, downloaded, total ->
+                logoUpdateSheetState = LogoUpdateSheetState.Downloading(
+                    metadata = metadata,
+                    progressPercent = percent,
+                    downloadedBytes = downloaded,
+                    totalBytes = total,
+                    safetyReport = currentSafety
+                )
+            }
+            result.onSuccess { apkFile ->
+                if (updateManager.canInstallPackages()) {
+                    logoUpdateSheetState = LogoUpdateSheetState.ReadyToInstall(
+                        metadata = metadata,
+                        apkFile = apkFile,
+                        safetyReport = currentSafety
+                    )
+                    launchApkInstaller(apkFile, metadata, fromLogoSheet = true)
+                } else {
+                    logoUpdateSheetState = LogoUpdateSheetState.NeedsInstallPermission(
+                        metadata = metadata,
+                        apkFile = apkFile,
+                        safetyReport = currentSafety
+                    )
+                }
+            }.onFailure { err ->
+                updateManager.cleanUpIncompleteUpdateFiles()
+                logoUpdateSheetState = LogoUpdateSheetState.Error(
+                    metadata = metadata,
+                    message = err.localizedMessage ?: "Failed to download APK update.",
+                    safetyReport = currentSafety
                 )
             }
         }
@@ -262,8 +368,9 @@ private fun StrictBiometricTerminalShell(
         }
     }
 
-    // Sync 15-day midnight alarm + evaluate GitHub version & release safety silently on launch
+    // Clean any incomplete update files, sync 15-day midnight alarm + evaluate GitHub version & release safety silently on launch
     LaunchedEffect(updateManager, updateCycleManager) {
+        updateManager.cleanUpIncompleteUpdateFiles()
         val evaluated = updateCycleManager.evaluateAndSyncCycle()
         cycleEvaluation = evaluated
         updateCycleManager.scheduleNextMidnightAlarm()
@@ -280,7 +387,7 @@ private fun StrictBiometricTerminalShell(
     }
 
     // Re-check 15-day cycle + resume Unknown App Sources install when returning to foreground
-    DisposableEffect(lifecycleOwner, updateUiState) {
+    DisposableEffect(lifecycleOwner, updateUiState, logoUpdateSheetState) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 val evaluated = updateCycleManager.evaluateAndSyncCycle()
@@ -295,7 +402,18 @@ private fun StrictBiometricTerminalShell(
                     updateManager.canInstallPackages()
                 ) {
                     updateUiState = AppUpdateUiState.ReadyToInstall(current.metadata, current.apkFile)
-                    launchApkInstaller(current.apkFile)
+                    launchApkInstaller(current.apkFile, current.metadata, fromLogoSheet = false)
+                }
+                val currentLogo = logoUpdateSheetState
+                if (currentLogo is LogoUpdateSheetState.NeedsInstallPermission &&
+                    updateManager.canInstallPackages()
+                ) {
+                    logoUpdateSheetState = LogoUpdateSheetState.ReadyToInstall(
+                        metadata = currentLogo.metadata,
+                        apkFile = currentLogo.apkFile,
+                        safetyReport = currentLogo.safetyReport
+                    )
+                    launchApkInstaller(currentLogo.apkFile, currentLogo.metadata, fromLogoSheet = true)
                 }
             }
         }
@@ -321,7 +439,8 @@ private fun StrictBiometricTerminalShell(
                     savedEmployees = employeesList,
                     onRegisterBatch = viewModel::registerEmployeesBatch,
                     onDeleteEmployee = viewModel::deleteRegisteredEmployee,
-                    onNavigateToScanner = viewModel::closeRegistrationScreen
+                    onNavigateToScanner = viewModel::closeRegistrationScreen,
+                    onAppLogoClick = { openLogoUpdateCheckSheet() }
                 )
             } else {
                 TerminalDashboardScreen(
@@ -340,21 +459,7 @@ private fun StrictBiometricTerminalShell(
                     networkTimeLabel = networkTimeStatus.sourceLabel,
                     onCnicFrameAnalyzed = viewModel::onCnicFrameAnalyzed,
                     onCancelCnicScan = viewModel::cancelCnicStepToFaceScan,
-                    onCheckUpdatesClick = {
-                        coroutineScope.launch {
-                            val outcome = updateManager.checkForUpdateWithSafety()
-                            safetyReport = outcome.safetyReport
-                            if (outcome.availableUpdate != null) {
-                                updateUiState = AppUpdateUiState.Available(outcome.availableUpdate)
-                            } else if (outcome.safetyReport.hasIssues) {
-                                snackbarHostState.showSnackbar(outcome.safetyReport.headline)
-                            } else {
-                                snackbarHostState.showSnackbar(
-                                    "You are running the latest version (v${BuildConfig.VERSION_NAME}) • GitHub & AS Plus Store Sync Verified."
-                                )
-                            }
-                        }
-                    }
+                    onCheckUpdatesClick = { openLogoUpdateCheckSheet() }
                 )
             }
         }
@@ -371,6 +476,35 @@ private fun StrictBiometricTerminalShell(
                 }
             }
         )
+    } else if (logoUpdateSheetState !is LogoUpdateSheetState.Hidden) {
+        LogoUpdateBottomSheet(
+            state = logoUpdateSheetState,
+            onStartUpdateDownload = { metadata -> startLogoSheetDownload(metadata) },
+            onRequestInstallPermission = {
+                runCatching {
+                    context.startActivity(updateManager.buildUnknownAppSourcesIntent())
+                }
+            },
+            onInstallDownloadedApk = { apkFile ->
+                val ready = logoUpdateSheetState as? LogoUpdateSheetState.ReadyToInstall
+                if (updateManager.canInstallPackages()) {
+                    launchApkInstaller(apkFile, ready?.metadata, fromLogoSheet = true)
+                } else if (ready != null) {
+                    logoUpdateSheetState = LogoUpdateSheetState.NeedsInstallPermission(
+                        metadata = ready.metadata,
+                        apkFile = apkFile,
+                        safetyReport = ready.safetyReport
+                    )
+                }
+            },
+            onRecheckUpdates = { openLogoUpdateCheckSheet() },
+            onOpenStoreLink = {
+                runCatching {
+                    context.startActivity(updateManager.buildStoreUpdateIntent())
+                }
+            },
+            onDismiss = { logoUpdateSheetState = LogoUpdateSheetState.Hidden }
+        )
     } else {
         AppUpdateDialog(
             state = updateUiState,
@@ -382,13 +516,11 @@ private fun StrictBiometricTerminalShell(
                 }
             },
             onInstallDownloadedApk = { apkFile ->
+                val ready = updateUiState as? AppUpdateUiState.ReadyToInstall
                 if (updateManager.canInstallPackages()) {
-                    launchApkInstaller(apkFile)
-                } else {
-                    val meta = (updateUiState as? AppUpdateUiState.ReadyToInstall)?.metadata
-                    if (meta != null) {
-                        updateUiState = AppUpdateUiState.NeedsInstallPermission(meta, apkFile)
-                    }
+                    launchApkInstaller(apkFile, ready?.metadata, fromLogoSheet = false)
+                } else if (ready != null) {
+                    updateUiState = AppUpdateUiState.NeedsInstallPermission(ready.metadata, apkFile)
                 }
             },
             onDismiss = { updateUiState = AppUpdateUiState.Hidden }

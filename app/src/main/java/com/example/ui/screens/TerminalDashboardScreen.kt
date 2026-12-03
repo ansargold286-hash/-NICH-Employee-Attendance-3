@@ -148,7 +148,8 @@ fun TerminalDashboardScreen(
             scannerMode = scannerMode,
             cnicAligned = cnicAligned,
             onCnicFrameAnalyzed = onCnicFrameAnalyzed,
-            faceCenterAligned = faceCenterAligned
+            faceCenterAligned = faceCenterAligned,
+            onAppLogoClick = onCheckUpdatesClick
         )
 
         // Subtle live AI voice, anti-spoofing liveness, Step-B CNIC guidance & NTP time lock pill at the top center

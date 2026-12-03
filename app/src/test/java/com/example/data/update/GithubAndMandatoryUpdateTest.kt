@@ -8,9 +8,12 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
+import com.example.BuildConfig
 import com.example.R
 import com.example.ui.components.MandatoryReinstallDialog
+import com.example.ui.screens.TerminalDashboardScreen
 import com.example.ui.theme.NichAttendanceTheme
+import com.example.ui.viewmodel.TerminalUiPhase
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -45,17 +48,26 @@ class GithubAndMandatoryUpdateTest {
     }
 
     @Test
+    fun v21ReleaseConfig_preservesPackageNameAndBumpsVersionAboveV20() {
+        assertEquals("com.aistudio.nichattendance.vtxkqm", BuildConfig.APPLICATION_ID)
+        assertEquals("2.1", BuildConfig.VERSION_NAME)
+        assertEquals(3, BuildConfig.VERSION_CODE)
+        assertEquals(BuildConfig.VERSION_CODE, GithubUpdateManager.RELEASE_HISTORY.first().versionCode)
+        assertEquals(BuildConfig.VERSION_NAME, GithubUpdateManager.RELEASE_HISTORY.first().versionName)
+    }
+
+    @Test
     fun githubSafetyCheck_flagsInvalidEndpointsStaleReleasesAndVerifiesValidSync() {
         val validMeta = VersionMetadata(
-            latestVersionCode = 2,
-            latestVersionName = "2.0",
-            apkUrl = "https://github.com/nich-attendance/nich-attendance-3/releases/download/latest-apk/NICH-Attendance-3-v2.0-debug.apk"
+            latestVersionCode = 3,
+            latestVersionName = "2.1",
+            apkUrl = "https://github.com/nich-attendance/nich-attendance-3/releases/download/latest-apk/NICH-Attendance-3-v2.1-debug.apk"
         )
         val verified = VersionUpdateParser.evaluateGitHubSafety(
             versionJsonUrl = GithubUpdateManager.DEFAULT_VERSION_JSON_URL,
             storeUrl = GithubUpdateManager.AS_PLUS_STORE_URL,
-            currentVersionCode = 2,
-            currentVersionName = "2.0",
+            currentVersionCode = 3,
+            currentVersionName = "2.1",
             parsedMetadata = validMeta,
             httpStatusCode = 200
         )
@@ -68,8 +80,8 @@ class GithubAndMandatoryUpdateTest {
         val staleRelease = VersionUpdateParser.evaluateGitHubSafety(
             versionJsonUrl = GithubUpdateManager.DEFAULT_VERSION_JSON_URL,
             storeUrl = GithubUpdateManager.AS_PLUS_STORE_URL,
-            currentVersionCode = 3,
-            currentVersionName = "3.0",
+            currentVersionCode = 4,
+            currentVersionName = "2.2",
             parsedMetadata = validMeta,
             httpStatusCode = 200
         )
@@ -80,18 +92,43 @@ class GithubAndMandatoryUpdateTest {
         val missingRelease = VersionUpdateParser.evaluateGitHubSafety(
             versionJsonUrl = GithubUpdateManager.DEFAULT_VERSION_JSON_URL,
             storeUrl = GithubUpdateManager.AS_PLUS_STORE_URL,
-            currentVersionCode = 2,
-            currentVersionName = "2.0",
+            currentVersionCode = 3,
+            currentVersionName = "2.1",
             httpStatusCode = 404
         )
         assertEquals(GitHubSafetySeverity.WARNING, missingRelease.severity)
         assertTrue(missingRelease.warnings.any { it.contains("HTTP 404") })
 
+        val privateRepoBlock = VersionUpdateParser.evaluateGitHubSafety(
+            versionJsonUrl = GithubUpdateManager.DEFAULT_VERSION_JSON_URL,
+            storeUrl = GithubUpdateManager.AS_PLUS_STORE_URL,
+            currentVersionCode = 3,
+            currentVersionName = "2.1",
+            httpStatusCode = 403
+        )
+        assertEquals(GitHubSafetySeverity.WARNING, privateRepoBlock.severity)
+        assertTrue(privateRepoBlock.warnings.any { it.contains("Private") })
+
+        val filenameMismatch = VersionUpdateParser.evaluateGitHubSafety(
+            versionJsonUrl = GithubUpdateManager.DEFAULT_VERSION_JSON_URL,
+            storeUrl = GithubUpdateManager.AS_PLUS_STORE_URL,
+            currentVersionCode = 3,
+            currentVersionName = "2.1",
+            parsedMetadata = VersionMetadata(
+                latestVersionCode = 3,
+                latestVersionName = "2.1",
+                apkUrl = "https://github.com/nich-attendance/nich-attendance-3/releases/download/latest-apk/NICH-Attendance-3-v2.0-debug.apk"
+            ),
+            httpStatusCode = 200
+        )
+        assertEquals(GitHubSafetySeverity.WARNING, filenameMismatch.severity)
+        assertTrue(filenameMismatch.warnings.any { it.contains("does not match APK filename") })
+
         val placeholderError = VersionUpdateParser.evaluateGitHubSafety(
             versionJsonUrl = "https://github.com/OWNER/REPO/releases/download/latest-apk/version.json",
             storeUrl = "http://invalid-store.example.com",
-            currentVersionCode = 2,
-            currentVersionName = "2.0"
+            currentVersionCode = 3,
+            currentVersionName = "2.1"
         )
         assertEquals(GitHubSafetySeverity.ERROR, placeholderError.severity)
         assertFalse(placeholderError.isVersionJsonUrlValid)
@@ -124,7 +161,7 @@ class GithubAndMandatoryUpdateTest {
             nowProvider = { currentClock.get() },
             timeZoneProvider = { tz },
             packageInstallTimeProvider = { installTime.get() },
-            currentVersionCodeProvider = { 2 }
+            currentVersionCodeProvider = { 3 }
         )
 
         val beforeMidnight = manager.evaluateAndSyncCycle()
@@ -182,5 +219,33 @@ class GithubAndMandatoryUpdateTest {
         composeRule.onNodeWithText(context.getString(R.string.mandatory_update_cta)).assertIsDisplayed()
         composeRule.onNodeWithTag("mandatory_store_update_button").performClick()
         assertEquals(1, clicks.get())
+    }
+
+    @Test
+    fun terminalDashboard_tappingAppLogoTriggersInAppUpdateCheck() {
+        val logoClicks = AtomicInteger(0)
+
+        composeRule.setContent {
+            NichAttendanceTheme {
+                TerminalDashboardScreen(
+                    terminalPhase = TerminalUiPhase.Scanning(
+                        attempt = 1,
+                        statusHeadline = "Look at the camera"
+                    ),
+                    onStartVipScan = {},
+                    onCameraInitialized = {},
+                    onCameraInitFailed = {},
+                    onFrameAnalyzed = {},
+                    onSendCheckOutEmail = {},
+                    onResetTerminal = {},
+                    onCheckUpdatesClick = { logoClicks.incrementAndGet() }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("app_logo_update_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("app_logo_update_button").performClick()
+        assertEquals(1, logoClicks.get())
     }
 }

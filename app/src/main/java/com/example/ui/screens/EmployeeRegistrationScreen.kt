@@ -6,6 +6,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -69,6 +70,7 @@ import com.example.data.local.LocalRegistrationInput
 import com.example.data.model.Employee
 import com.example.data.model.FaceBiometricMatcher
 import com.example.ui.components.EmployeeAvatar
+import com.example.ui.components.NichOfficialLogoBadge
 import com.example.ui.theme.NeonAmber
 import com.example.ui.theme.NeonCyan
 import com.example.ui.theme.NeonGreen
@@ -107,7 +109,8 @@ fun EmployeeRegistrationScreen(
     onRegisterBatch: (List<LocalRegistrationInput>) -> Unit,
     onDeleteEmployee: (String) -> Unit,
     onNavigateToScanner: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onAppLogoClick: () -> Unit = {}
 ) {
     val enrolledSaved = remember(savedEmployees) {
         savedEmployees.filter { FaceBiometricMatcher.parseSignature(it.faceSignature) != null }
@@ -161,6 +164,20 @@ fun EmployeeRegistrationScreen(
                             )
                         }
                         Spacer(modifier = Modifier.width(6.dp))
+                    } else {
+                        NichOfficialLogoBadge(
+                            size = 44.dp,
+                            cornerRadius = 12.dp,
+                            contentDescription = stringResource(R.string.app_name),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .minimumInteractiveComponentSize()
+                                .clickable(onClickLabel = "Check for app updates") {
+                                    onAppLogoClick()
+                                }
+                                .testTag("registration_app_logo_button")
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
                     }
                     Column {
                         Text(
