@@ -53,7 +53,7 @@
     <string name="github_safety_warning_title">GitHub / Release Safety Check</string>
     <string name="align_face_inside_center_frame">Align your complete face inside the center blue frame first</string>
     <string name="logo_update_sheet_publisher">AS Plus Limited • Official Update Center</string>
-    <string name="logo_update_checking">Checking GitHub &amp; AS Plus Store for v2.1 / newer updates…</string>
+    <string name="logo_update_checking">Checking GitHub &amp; AS Plus Store for latest updates…</string>
     <string name="logo_update_available_badge">New Update Ready</string>
     <string name="logo_update_up_to_date_badge">Up to Date • Running Latest Version</string>
     <string name="logo_update_details_title">Current &amp; Previous Update Details</string>

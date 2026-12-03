@@ -820,10 +820,16 @@ class GithubUpdateManager(
 
         val RELEASE_HISTORY: List<ReleaseChangeEntry> = listOf(
             ReleaseChangeEntry(
+                versionCode = 4,
+                versionName = "2.2",
+                title = "Current Release • v2.2 (Build 4)",
+                summary = "Screen capture, screenshot, screen recording & casting protection (FLAG_SECURE) across all screens, camera scanners, dialogs, and sheets; automated GitHub updates & 15-day flow intact."
+            ),
+            ReleaseChangeEntry(
                 versionCode = 3,
                 versionName = "2.1",
-                title = "Current Release • v2.1 (Build 3)",
-                summary = "GitHub automated update sync, App Logo update checker with in-app APK downloader & direct install, bilingual Retry handling, fixed package/signing consistency, and 15-day update flow active."
+                title = "Previous Update • v2.1 (Build 3)",
+                summary = "GitHub automated update sync, App Logo update checker with in-app APK downloader & direct install, bilingual Retry handling, and fixed package/signing consistency."
             ),
             ReleaseChangeEntry(
                 versionCode = 2,

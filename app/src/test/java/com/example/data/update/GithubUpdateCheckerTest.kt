@@ -289,13 +289,13 @@ class GithubUpdateCheckerTest {
         val safety = VersionUpdateParser.evaluateGitHubSafety(
             versionJsonUrl = GithubUpdateManager.DEFAULT_VERSION_JSON_URL,
             storeUrl = GithubUpdateManager.AS_PLUS_STORE_URL,
-            currentVersionCode = 3,
-            currentVersionName = "2.1",
+            currentVersionCode = 4,
+            currentVersionName = "2.2",
             parsedMetadata = VersionMetadata(
-                latestVersionCode = 3,
-                latestVersionName = "2.1",
-                apkUrl = "https://github.com/nich-attendance/nich-attendance-3/releases/download/latest-apk/NICH-Attendance-3-v2.1-debug.apk",
-                releaseNotes = "v2.1 (Build 3): Current release."
+                latestVersionCode = 4,
+                latestVersionName = "2.2",
+                apkUrl = "https://github.com/nich-attendance/nich-attendance-3/releases/download/latest-apk/NICH-Attendance-3-v2.2-debug.apk",
+                releaseNotes = "v2.2 (Build 4): Current release."
             ),
             httpStatusCode = 200
         )
@@ -305,10 +305,10 @@ class GithubUpdateCheckerTest {
                 LogoUpdateBottomSheet(
                     state = LogoUpdateSheetState.UpToDate(
                         remoteMetadata = VersionMetadata(
-                            latestVersionCode = 3,
-                            latestVersionName = "2.1",
-                            apkUrl = "https://github.com/nich-attendance/nich-attendance-3/releases/download/latest-apk/NICH-Attendance-3-v2.1-debug.apk",
-                            releaseNotes = "v2.1 (Build 3): Current release."
+                            latestVersionCode = 4,
+                            latestVersionName = "2.2",
+                            apkUrl = "https://github.com/nich-attendance/nich-attendance-3/releases/download/latest-apk/NICH-Attendance-3-v2.2-debug.apk",
+                            releaseNotes = "v2.2 (Build 4): Current release."
                         ),
                         safetyReport = safety
                     ),
@@ -325,7 +325,8 @@ class GithubUpdateCheckerTest {
         composeRule.onNodeWithTag("logo_update_bottom_sheet").assertIsDisplayed()
         composeRule.onNodeWithTag("logo_up_to_date_details").assertIsDisplayed()
         composeRule.onNodeWithTag("logo_update_button").assertDoesNotExist()
-        composeRule.onNodeWithText("Current Release • v2.1 (Build 3)").assertIsDisplayed()
+        composeRule.onNodeWithText("Current Release • v2.2 (Build 4)").assertIsDisplayed()
+        composeRule.onNodeWithText("Previous Update • v2.1 (Build 3)").assertIsDisplayed()
         composeRule.onNodeWithText("Previous Update • v2.0 (Build 2)").assertIsDisplayed()
         composeRule.onNodeWithTag("logo_recheck_updates_button").assertIsDisplayed()
     }

@@ -47,6 +47,8 @@ import com.example.data.update.GitHubSafetyReport
 import com.example.data.update.GithubUpdateManager
 import com.example.data.update.MandatoryUpdateCycleManager
 import com.example.data.update.VersionMetadata
+import com.example.security.EnforceWindowSecureFlag
+import com.example.security.ScreenSecurityManager
 import com.example.ui.components.AppUpdateDialog
 import com.example.ui.components.AppUpdateUiState
 import com.example.ui.components.LogoUpdateBottomSheet
@@ -78,12 +80,23 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        ScreenSecurityManager.applySecureFlag(this)
         enableEdgeToEdge()
         setContent {
             NichAttendanceTheme {
                 AppNavigation()
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        ScreenSecurityManager.applySecureFlag(this)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        ScreenSecurityManager.applySecureFlag(this)
     }
 }
 
@@ -97,6 +110,7 @@ private fun FirebaseAuth.authStateFlow(): Flow<FirebaseUser?> = callbackFlow {
 
 @Composable
 fun AppNavigation() {
+    EnforceWindowSecureFlag()
     val context = LocalContext.current
     var permissionStatus by remember {
         mutableStateOf(readStartupPermissionStatus(context))

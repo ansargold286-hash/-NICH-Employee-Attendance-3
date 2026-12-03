@@ -57,6 +57,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.R
+import com.example.security.EnforceWindowSecureFlag
 import com.example.ui.theme.NeonCyan
 import com.example.ui.theme.NeonGreen
 import com.example.ui.theme.NeonRed
@@ -119,6 +120,7 @@ fun StartupPermissionGateScreen(
     redirectToSettingsOnDenial: Boolean = true,
     modifier: Modifier = Modifier
 ) {
+    EnforceWindowSecureFlag()
     val lifecycleOwner = LocalLifecycleOwner.current
     var hasLaunchedInitialPrompt by remember { mutableStateOf(false) }
 

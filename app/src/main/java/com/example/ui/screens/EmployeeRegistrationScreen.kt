@@ -69,6 +69,7 @@ import com.example.R
 import com.example.data.local.LocalRegistrationInput
 import com.example.data.model.Employee
 import com.example.data.model.FaceBiometricMatcher
+import com.example.security.EnforceWindowSecureFlag
 import com.example.ui.components.EmployeeAvatar
 import com.example.ui.components.NichOfficialLogoBadge
 import com.example.ui.theme.NeonAmber
@@ -112,6 +113,7 @@ fun EmployeeRegistrationScreen(
     modifier: Modifier = Modifier,
     onAppLogoClick: () -> Unit = {}
 ) {
+    EnforceWindowSecureFlag()
     val enrolledSaved = remember(savedEmployees) {
         savedEmployees.filter { FaceBiometricMatcher.parseSignature(it.faceSignature) != null }
     }

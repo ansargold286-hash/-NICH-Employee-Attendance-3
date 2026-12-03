@@ -75,6 +75,7 @@ import com.example.ui.components.captureRotatedCnicCardFile
 import com.example.ui.components.captureRotatedSelfieFile
 import com.example.ui.components.drawGreenCnicGuideFrame
 import com.example.ui.components.evaluateVisionTextInGreenFrame
+import com.example.security.EnforceWindowSecureFlag
 import com.example.ui.theme.NeonCyan
 import com.example.ui.theme.NeonGreen
 import com.example.ui.theme.ObsidianElevated
@@ -110,6 +111,7 @@ internal fun LiveRegistrationCameraOverlay(
     ) -> Unit,
     onDismiss: () -> Unit
 ) {
+    EnforceWindowSecureFlag()
     BackHandler { onDismiss() }
 
     val context = LocalContext.current
