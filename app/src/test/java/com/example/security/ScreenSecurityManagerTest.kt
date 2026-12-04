@@ -125,7 +125,7 @@ class ScreenSecurityManagerTest {
             latestVersionCode = 10,
             latestVersionName = "2.8",
             apkUrl = "https://github.com/nich-attendance/nich-attendance-3/releases/download/latest-apk/NICH-Attendance-3-v2.8-debug.apk",
-            packageId = "com.aistudio.nichattendance.zbwkjh"
+            packageId = "com.aistudio.nichattendance.hxkmpv"
         )
 
         composeRule.setContent {
@@ -158,7 +158,7 @@ class ScreenSecurityManagerTest {
             latestVersionCode = 10,
             latestVersionName = "2.8",
             apkUrl = "https://github.com/nich-attendance/nich-attendance-3/releases/download/latest-apk/NICH-Attendance-3-v2.8-debug.apk",
-            packageId = "com.aistudio.nichattendance.zbwkjh"
+            packageId = "com.aistudio.nichattendance.hxkmpv"
         )
 
         composeRule.setContent {

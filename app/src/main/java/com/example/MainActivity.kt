@@ -220,6 +220,7 @@ private fun StrictBiometricTerminalShell(
     var cycleEvaluation by remember(updateCycleManager) {
         mutableStateOf(updateCycleManager.evaluateAndSyncCycle())
     }
+    var lastGithubCheckMs by remember { mutableStateOf(0L) }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -236,7 +237,8 @@ private fun StrictBiometricTerminalShell(
         warnIfStillInstalled: Boolean
     ) {
         val currentSafety = safetyReport ?: updateManager.validateStaticSafetyConfig()
-        val integrityIssue = updateManager.verifyApkIntegrity(apkFile)
+        val expectedPkg = metadata.packageId.trim().takeIf { it.isNotEmpty() }
+        val integrityIssue = updateManager.verifyApkIntegrity(apkFile, expectedPkg)
         if (integrityIssue != null) {
             if (fromLogoSheet) {
                 logoUpdateSheetState = LogoUpdateSheetState.Error(
@@ -250,7 +252,7 @@ private fun StrictBiometricTerminalShell(
             return
         }
 
-        if (!updateManager.isExistingPackageInstalled()) {
+        if (!updateManager.isExistingPackageInstalled(expectedPkg)) {
             if (updateManager.canInstallPackages()) {
                 if (fromLogoSheet) {
                     logoUpdateSheetState = LogoUpdateSheetState.ReadyToInstall(
@@ -338,8 +340,14 @@ private fun StrictBiometricTerminalShell(
     ) {
         val currentSafety = safetyReport ?: updateManager.validateStaticSafetyConfig()
         pendingUninstallTarget = Triple(fromLogoSheet, metadata, apkFile)
+        val targetPkg = metadata.packageId.trim().takeIf { it.isNotEmpty() }
         runCatching {
-            uninstallOldAppLauncher.launch(updateManager.buildUninstallOldAppIntent(forActivityResult = true))
+            uninstallOldAppLauncher.launch(
+                updateManager.buildUninstallOldAppIntent(
+                    forActivityResult = true,
+                    packageNameOverride = targetPkg
+                )
+            )
         }.onFailure { err ->
             pendingUninstallTarget = null
             val msg = err.localizedMessage ?: context.getString(R.string.uninstall_launch_failed_note)
@@ -356,7 +364,8 @@ private fun StrictBiometricTerminalShell(
     }
 
     fun launchApkInstaller(apkFile: java.io.File, metadata: VersionMetadata? = null, fromLogoSheet: Boolean = false) {
-        val compatIssue = updateManager.verifyApkCompatibility(apkFile)
+        val expectedPkg = metadata?.packageId?.trim()?.takeIf { it.isNotEmpty() }
+        val compatIssue = updateManager.verifyApkCompatibility(apkFile, expectedPkg)
         if (compatIssue != null) {
             if (fromLogoSheet) {
                 logoUpdateSheetState = LogoUpdateSheetState.Error(
@@ -421,7 +430,8 @@ private fun StrictBiometricTerminalShell(
             )
             val result = updateManager.downloadApk(
                 apkUrl = metadata.apkUrl,
-                versionName = metadata.latestVersionName
+                versionName = metadata.latestVersionName,
+                expectedPackageOverride = metadata.packageId.trim().takeIf { it.isNotEmpty() }
             ) { percent, downloaded, total ->
                 updateUiState = AppUpdateUiState.Downloading(
                     metadata = metadata,
@@ -460,7 +470,8 @@ private fun StrictBiometricTerminalShell(
             )
             val result = updateManager.downloadApk(
                 apkUrl = metadata.apkUrl,
-                versionName = metadata.latestVersionName
+                versionName = metadata.latestVersionName,
+                expectedPackageOverride = metadata.packageId.trim().takeIf { it.isNotEmpty() }
             ) { percent, downloaded, total ->
                 logoUpdateSheetState = LogoUpdateSheetState.Downloading(
                     metadata = metadata,
@@ -512,6 +523,7 @@ private fun StrictBiometricTerminalShell(
             viewModel.speakMandatoryUpdatePrompt()
         }
 
+        lastGithubCheckMs = System.currentTimeMillis()
         val outcome = updateManager.checkForUpdateWithSafety()
         safetyReport = outcome.safetyReport
         if (!evaluated.isMandatoryReinstallDue && outcome.availableUpdate != null) {
@@ -519,7 +531,7 @@ private fun StrictBiometricTerminalShell(
         }
     }
 
-    // Re-check 15-day cycle + resume Unknown App Sources install when returning to foreground
+    // Re-check 15-day cycle + resume Unknown App Sources install + active GitHub check on foreground resume
     DisposableEffect(lifecycleOwner, updateUiState, logoUpdateSheetState) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
@@ -531,8 +543,13 @@ private fun StrictBiometricTerminalShell(
                     viewModel.speakMandatoryUpdatePrompt()
                 }
                 val current = updateUiState
+                val currentTargetPkg = when (current) {
+                    is AppUpdateUiState.NeedsUninstallOldApp -> current.metadata.packageId.trim().takeIf { it.isNotEmpty() }
+                    is AppUpdateUiState.NeedsInstallPermission -> current.metadata.packageId.trim().takeIf { it.isNotEmpty() }
+                    else -> null
+                }
                 if (current is AppUpdateUiState.NeedsUninstallOldApp &&
-                    !updateManager.isExistingPackageInstalled()
+                    !updateManager.isExistingPackageInstalled(currentTargetPkg)
                 ) {
                     evaluatePostUninstallState(
                         metadata = current.metadata,
@@ -551,8 +568,13 @@ private fun StrictBiometricTerminalShell(
                     )
                 }
                 val currentLogo = logoUpdateSheetState
+                val logoTargetPkg = when (currentLogo) {
+                    is LogoUpdateSheetState.NeedsUninstallOldApp -> currentLogo.metadata.packageId.trim().takeIf { it.isNotEmpty() }
+                    is LogoUpdateSheetState.NeedsInstallPermission -> currentLogo.metadata.packageId.trim().takeIf { it.isNotEmpty() }
+                    else -> null
+                }
                 if (currentLogo is LogoUpdateSheetState.NeedsUninstallOldApp &&
-                    !updateManager.isExistingPackageInstalled()
+                    !updateManager.isExistingPackageInstalled(logoTargetPkg)
                 ) {
                     evaluatePostUninstallState(
                         metadata = currentLogo.metadata,
@@ -569,6 +591,24 @@ private fun StrictBiometricTerminalShell(
                         fromLogoSheet = true,
                         warnIfStillInstalled = false
                     )
+                }
+                val now = System.currentTimeMillis()
+                if (!evaluated.isMandatoryReinstallDue &&
+                    updateUiState is AppUpdateUiState.Hidden &&
+                    logoUpdateSheetState is LogoUpdateSheetState.Hidden &&
+                    now - lastGithubCheckMs >= 60_000L
+                ) {
+                    lastGithubCheckMs = now
+                    coroutineScope.launch {
+                        val outcome = updateManager.checkForUpdateWithSafety()
+                        safetyReport = outcome.safetyReport
+                        if (!cycleEvaluation.isMandatoryReinstallDue &&
+                            outcome.availableUpdate != null &&
+                            updateUiState is AppUpdateUiState.Hidden
+                        ) {
+                            updateUiState = AppUpdateUiState.Available(outcome.availableUpdate)
+                        }
+                    }
                 }
             }
         }
@@ -642,7 +682,8 @@ private fun StrictBiometricTerminalShell(
             },
             onInstallDownloadedApk = { apkFile ->
                 val ready = logoUpdateSheetState as? LogoUpdateSheetState.ReadyToInstall
-                if (updateManager.isExistingPackageInstalled() && ready != null) {
+                val readyTargetPkg = ready?.metadata?.packageId?.trim()?.takeIf { it.isNotEmpty() }
+                if (updateManager.isExistingPackageInstalled(readyTargetPkg) && ready != null) {
                     evaluatePostUninstallState(
                         metadata = ready.metadata,
                         apkFile = apkFile,
@@ -690,7 +731,8 @@ private fun StrictBiometricTerminalShell(
             },
             onInstallDownloadedApk = { apkFile ->
                 val ready = updateUiState as? AppUpdateUiState.ReadyToInstall
-                if (updateManager.isExistingPackageInstalled() && ready != null) {
+                val readyTargetPkg = ready?.metadata?.packageId?.trim()?.takeIf { it.isNotEmpty() }
+                if (updateManager.isExistingPackageInstalled(readyTargetPkg) && ready != null) {
                     evaluatePostUninstallState(
                         metadata = ready.metadata,
                         apkFile = apkFile,

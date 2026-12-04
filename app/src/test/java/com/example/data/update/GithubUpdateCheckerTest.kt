@@ -55,7 +55,7 @@ class GithubUpdateCheckerTest {
             {
               "latestVersionCode": 10,
               "latestVersionName": "v2.8",
-              "packageId": "com.aistudio.nichattendance.zbwkjh",
+              "packageId": "com.aistudio.nichattendance.hxkmpv",
               "apkUrl": "https://github.com/nich-org/attendance/releases/download/latest-apk/NICH-Attendance-3-v2.8-debug.apk",
               "releaseNotes": "Standalone v2.8 package alignment"
             }
@@ -65,10 +65,18 @@ class GithubUpdateCheckerTest {
         assertNotNull(meta)
         assertEquals(10, meta?.latestVersionCode)
         assertEquals("2.8", meta?.latestVersionName)
-        assertEquals("com.aistudio.nichattendance.zbwkjh", meta?.packageId)
+        assertEquals("com.aistudio.nichattendance.hxkmpv", meta?.packageId)
         assertTrue(VersionUpdateParser.isUpdateAvailable(meta, currentVersionCode = 2))
         assertFalse(VersionUpdateParser.isUpdateAvailable(meta, currentVersionCode = 10))
         assertFalse(VersionUpdateParser.isUpdateAvailable(meta, currentVersionCode = 11))
+        val semanticNewer = meta?.copy(latestVersionCode = 10, latestVersionName = "2.9")
+        assertTrue(
+            VersionUpdateParser.isUpdateAvailable(
+                semanticNewer,
+                currentVersionCode = 10,
+                currentVersionName = "2.8"
+            )
+        )
 
         assertNull(VersionUpdateParser.parseVersionJson("""{"latestVersionCode": 0, "apkUrl": "invalid"}"""))
         assertFalse(VersionUpdateParser.isConfiguredVersionJsonUrl("https://github.com/OWNER/REPO/releases/download/latest-apk/version.json"))
@@ -293,7 +301,7 @@ class GithubUpdateCheckerTest {
         val meta = VersionMetadata(
             latestVersionCode = 10,
             latestVersionName = "2.8",
-            packageId = "com.aistudio.nichattendance.zbwkjh",
+            packageId = "com.aistudio.nichattendance.hxkmpv",
             apkUrl = "https://github.com/nich-attendance/nich-attendance-3/releases/download/latest-apk/NICH-Attendance-3-v2.8-debug.apk",
             releaseNotes = "v2.8 (Build 10): Current release."
         )
@@ -304,7 +312,7 @@ class GithubUpdateCheckerTest {
             currentVersionName = "2.8",
             parsedMetadata = meta,
             httpStatusCode = 200,
-            activePackageId = "com.aistudio.nichattendance.zbwkjh",
+            activePackageId = "com.aistudio.nichattendance.hxkmpv",
             expectedPackageId = VersionUpdateParser.EXPECTED_PACKAGE_ID
         )
 
@@ -338,7 +346,7 @@ class GithubUpdateCheckerTest {
         composeRule.onNodeWithText("Previous Update • v2.1 (Build 3)").assertIsDisplayed()
         composeRule.onNodeWithText("Previous Update • v2.0 (Build 2)").assertIsDisplayed()
         composeRule.onNodeWithText(
-            "Package: com.aistudio.nichattendance.zbwkjh • Store: ${GithubUpdateManager.AS_PLUS_STORE_URL}"
+            "Package: com.aistudio.nichattendance.hxkmpv • Store: ${GithubUpdateManager.AS_PLUS_STORE_URL}"
         ).assertIsDisplayed()
         composeRule.onNodeWithTag("logo_recheck_updates_button").assertIsDisplayed()
     }
@@ -480,7 +488,7 @@ class GithubUpdateCheckerTest {
         var oldInstalled = true
         val manager = GithubUpdateManager(
             context = context,
-            targetPackageNameProvider = { "com.aistudio.nichattendance.zbwkjh" },
+            targetPackageNameProvider = { "com.aistudio.nichattendance.hxkmpv" },
             installedPackageChecker = { oldInstalled }
         )
 
@@ -491,7 +499,7 @@ class GithubUpdateCheckerTest {
             val meta = VersionMetadata(
                 latestVersionCode = 10,
                 latestVersionName = "2.8",
-                packageId = "com.aistudio.nichattendance.zbwkjh",
+                packageId = "com.aistudio.nichattendance.hxkmpv",
                 apkUrl = "https://github.com/nich-attendance/nich-attendance-3/releases/download/latest-apk/NICH-Attendance-3-v2.8-debug.apk"
             )
             val uninstallClicks = AtomicInteger(0)
@@ -545,7 +553,7 @@ class GithubUpdateCheckerTest {
 
             val installIntent = manager.buildInstallApkIntent(apkFile)
             assertEquals(Intent.ACTION_VIEW, installIntent.action)
-            assertTrue(installIntent.data.toString().contains("com.aistudio.nichattendance.zbwkjh.fileprovider"))
+            assertTrue(installIntent.data.toString().contains("com.aistudio.nichattendance.hxkmpv.fileprovider"))
         } finally {
             apkFile.delete()
         }
@@ -558,7 +566,7 @@ class GithubUpdateCheckerTest {
         val meta = VersionMetadata(
             latestVersionCode = 10,
             latestVersionName = "2.8",
-            packageId = "com.aistudio.nichattendance.zbwkjh",
+            packageId = "com.aistudio.nichattendance.hxkmpv",
             apkUrl = "https://github.com/nich-attendance/nich-attendance-3/releases/download/latest-apk/NICH-Attendance-3-v2.8-debug.apk"
         )
         val dummyApk = File(context.cacheDir, "dummy_v28.apk")
@@ -601,5 +609,65 @@ class GithubUpdateCheckerTest {
         composeRule.onNodeWithTag("logo_install_apk_button").assertIsDisplayed()
         composeRule.onNodeWithTag("logo_install_apk_button").performClick()
         assertEquals(1, installClicks.get())
+    }
+
+    @Test
+    fun checkForUpdateWithSafety_promptsNewerGithubReleaseEvenWithNewStandalonePackageId() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val serverSocket = ServerSocket(0, 2, InetAddress.getByName("127.0.0.1"))
+        val baseUrl = "http://127.0.0.1:${serverSocket.localPort}"
+        val remoteJson = """
+            {
+              "latestVersionCode": 11,
+              "latestVersionName": "2.9",
+              "packageId": "com.aistudio.nichattendance.newpkg",
+              "apkUrl": "https://github.com/nich-attendance/nich-attendance-3/releases/download/latest-apk/NICH-Attendance-3-v2.9-debug.apk",
+              "releaseNotes": "v2.9 update on GitHub"
+            }
+        """.trimIndent()
+        val serverThread = Thread {
+            serverSocket.use { srv ->
+                val client = runCatching { srv.accept() }.getOrNull() ?: return@use
+                client.use { sock ->
+                    val reader = sock.getInputStream().bufferedReader(StandardCharsets.US_ASCII)
+                    while (true) {
+                        val headerLine = reader.readLine()
+                        if (headerLine.isNullOrEmpty()) break
+                    }
+                    val bytes = remoteJson.toByteArray(StandardCharsets.UTF_8)
+                    val out = sock.getOutputStream()
+                    out.write(
+                        (
+                            "HTTP/1.1 200 OK\r\n" +
+                                "Content-Type: application/json\r\n" +
+                                "Content-Length: ${bytes.size}\r\n" +
+                                "Connection: close\r\n\r\n"
+                            ).toByteArray(StandardCharsets.US_ASCII)
+                    )
+                    out.write(bytes)
+                    out.flush()
+                }
+            }
+        }
+        serverThread.start()
+
+        try {
+            val manager = GithubUpdateManager(
+                context = context,
+                versionJsonUrlProvider = { "$baseUrl/version.json" },
+                currentVersionCodeProvider = { 10 },
+                currentVersionNameProvider = { "2.8" },
+                targetPackageNameProvider = { "com.aistudio.nichattendance.hxkmpv" }
+            )
+            val outcome = manager.checkForUpdateWithSafety()
+            assertNotNull(outcome.availableUpdate)
+            assertEquals(11, outcome.availableUpdate?.latestVersionCode)
+            assertEquals("2.9", outcome.availableUpdate?.latestVersionName)
+            assertEquals("com.aistudio.nichattendance.newpkg", outcome.availableUpdate?.packageId)
+            assertFalse(outcome.safetyReport.isPackageIdAligned)
+            assertTrue(outcome.safetyReport.warnings.any { it.contains("GitHub Package Mismatch") })
+        } finally {
+            runCatching { serverSocket.close() }
+        }
     }
 }

@@ -222,11 +222,44 @@ object VersionUpdateParser {
         }
     }
 
-    fun isUpdateAvailable(metadata: VersionMetadata?, currentVersionCode: Int): Boolean {
+    fun isUpdateAvailable(
+        metadata: VersionMetadata?,
+        currentVersionCode: Int,
+        currentVersionName: String = ""
+    ): Boolean {
         if (metadata == null) return false
-        return metadata.latestVersionCode > currentVersionCode &&
-            (metadata.apkUrl.startsWith("https://", ignoreCase = true) ||
-                metadata.apkUrl.startsWith("http://", ignoreCase = true))
+        val validUrl = metadata.apkUrl.startsWith("https://", ignoreCase = true) ||
+            metadata.apkUrl.startsWith("http://", ignoreCase = true)
+        if (!validUrl) return false
+        if (metadata.latestVersionCode > currentVersionCode) return true
+        if (currentVersionName.isNotBlank() &&
+            metadata.latestVersionCode >= currentVersionCode &&
+            compareSemanticVersions(metadata.latestVersionName, currentVersionName) > 0
+        ) {
+            return true
+        }
+        return false
+    }
+
+    internal fun compareSemanticVersions(remoteVersion: String, currentVersion: String): Int {
+        val remoteParts = remoteVersion.trim()
+            .removePrefix("v")
+            .removePrefix("V")
+            .split('.')
+            .mapNotNull { it.takeWhile(Char::isDigit).toIntOrNull() }
+        val currentParts = currentVersion.trim()
+            .removePrefix("v")
+            .removePrefix("V")
+            .split('.')
+            .mapNotNull { it.takeWhile(Char::isDigit).toIntOrNull() }
+        if (remoteParts.isEmpty() || currentParts.isEmpty()) return 0
+        val count = maxOf(remoteParts.size, currentParts.size)
+        for (i in 0 until count) {
+            val r = remoteParts.getOrElse(i) { 0 }
+            val c = currentParts.getOrElse(i) { 0 }
+            if (r != c) return r.compareTo(c)
+        }
+        return 0
     }
 
     fun evaluateGitHubSafety(
@@ -370,7 +403,7 @@ object VersionUpdateParser {
         return "$ur\n$reason"
     }
 
-    const val EXPECTED_PACKAGE_ID = "com.aistudio.nichattendance.zbwkjh"
+    const val EXPECTED_PACKAGE_ID = "com.aistudio.nichattendance.hxkmpv"
     const val AS_PLUS_STORE_URL =
         "https://asplusstorepk-cloud.github.io/as-plus-store/?app=61#app-61"
 }
@@ -440,27 +473,32 @@ class GithubUpdateManager(
                 if (response.isSuccessful) {
                     val body = response.body?.string().orEmpty()
                     val parsed = VersionUpdateParser.parseVersionJson(body)
+                    val effectiveMeta = if (VersionUpdateParser.isUpdateAvailable(parsed, currentCode, currentName)) {
+                        parsed
+                    } else {
+                        val apiNewer = tryFetchGitHubLatestReleaseFallback(url, currentCode)
+                        if (apiNewer != null && VersionUpdateParser.isUpdateAvailable(apiNewer, currentCode, currentName)) {
+                            apiNewer
+                        } else {
+                            parsed
+                        }
+                    }
                     val report = VersionUpdateParser.evaluateGitHubSafety(
                         versionJsonUrl = url,
                         storeUrl = storeUrl,
                         currentVersionCode = currentCode,
                         currentVersionName = currentName,
-                        parsedMetadata = parsed,
+                        parsedMetadata = effectiveMeta,
                         httpStatusCode = response.code,
                         activePackageId = activePkg,
                         expectedPackageId = VersionUpdateParser.EXPECTED_PACKAGE_ID
                     )
-                    val packageAligned = parsed == null ||
-                        parsed.packageId.isBlank() ||
-                        parsed.packageId == activePkg
-                    val available = if (packageAligned &&
-                        VersionUpdateParser.isUpdateAvailable(parsed, currentCode)
-                    ) {
-                        parsed
+                    val available = if (VersionUpdateParser.isUpdateAvailable(effectiveMeta, currentCode, currentName)) {
+                        effectiveMeta
                     } else {
                         null
                     }
-                    val parseError = if (parsed == null) {
+                    val parseError = if (effectiveMeta == null) {
                         VersionUpdateParser.formatBilingualNetworkError(
                             reason = "GitHub version.json is malformed or missing valid latestVersionCode/apkUrl."
                         )
@@ -470,14 +508,14 @@ class GithubUpdateManager(
                     return@withContext GithubCheckOutcome(
                         availableUpdate = available,
                         safetyReport = report,
-                        remoteMetadata = parsed,
+                        remoteMetadata = effectiveMeta,
                         checkErrorMessage = parseError
                     )
                 }
 
-                // Zero-backend fallback: if version.json is HTTP 404 on a GitHub repo URL,
+                // Zero-backend fallback: if version.json is missing/404 on a GitHub repo URL,
                 // inspect GitHub's public /releases/latest API directly for an attached .apk asset.
-                if (response.code == 404) {
+                if (response.code == 404 || response.code == 403) {
                     val apiFallback = tryFetchGitHubLatestReleaseFallback(url, currentCode)
                     if (apiFallback != null) {
                         val fallbackReport = VersionUpdateParser.evaluateGitHubSafety(
@@ -490,11 +528,7 @@ class GithubUpdateManager(
                             activePackageId = activePkg,
                             expectedPackageId = VersionUpdateParser.EXPECTED_PACKAGE_ID
                         )
-                        val packageAligned = apiFallback.packageId.isBlank() ||
-                            apiFallback.packageId == activePkg
-                        val available = if (packageAligned &&
-                            VersionUpdateParser.isUpdateAvailable(apiFallback, currentCode)
-                        ) {
+                        val available = if (VersionUpdateParser.isUpdateAvailable(apiFallback, currentCode, currentName)) {
                             apiFallback
                         } else {
                             null
@@ -591,6 +625,7 @@ class GithubUpdateManager(
     suspend fun downloadApk(
         apkUrl: String,
         versionName: String,
+        expectedPackageOverride: String? = null,
         onProgress: (percent: Int, downloadedBytes: Long, totalBytes: Long) -> Unit
     ): Result<File> = withContext(Dispatchers.IO) {
         val cleanUrl = apkUrl.trim()
@@ -692,7 +727,7 @@ class GithubUpdateManager(
                     tempFile.copyTo(finalFile, overwrite = true)
                     tempFile.delete()
                 }
-                val integrityIssue = verifyApkIntegrity(finalFile)
+                val integrityIssue = verifyApkIntegrity(finalFile, expectedPackageOverride)
                 if (integrityIssue != null) {
                     runCatching { finalFile.delete() }
                     return@withContext Result.failure(IllegalStateException(integrityIssue))
@@ -730,12 +765,13 @@ class GithubUpdateManager(
         }
     }
 
-    fun verifyApkIntegrity(apkFile: File): String? {
+    fun verifyApkIntegrity(apkFile: File, expectedPackageOverride: String? = null): String? {
         if (!apkFile.exists() || apkFile.length() < MIN_VALID_APK_BYTES || !hasZipMagicHeader(apkFile)) {
             return "Downloaded APK file is incomplete or corrupted."
         }
         val archiveInfo = readArchivePackageInfo(apkFile) ?: return null
-        val expectedPackage = targetPackageNameProvider()
+        val expectedPackage = expectedPackageOverride?.trim()?.takeIf { it.isNotEmpty() }
+            ?: targetPackageNameProvider()
         if (archiveInfo.packageName != expectedPackage) {
             return "Package ID mismatch (${archiveInfo.packageName} != $expectedPackage). Install blocked to avoid 'App not installed' error."
         }
@@ -747,14 +783,16 @@ class GithubUpdateManager(
         return null
     }
 
-    fun verifyApkCompatibility(apkFile: File): String? {
-        val integrityIssue = verifyApkIntegrity(apkFile)
+    fun verifyApkCompatibility(apkFile: File, expectedPackageOverride: String? = null): String? {
+        val integrityIssue = verifyApkIntegrity(apkFile, expectedPackageOverride)
         if (integrityIssue != null) {
             return integrityIssue
         }
-        if (isExistingPackageInstalled()) {
+        val targetPackage = expectedPackageOverride?.trim()?.takeIf { it.isNotEmpty() }
+            ?: targetPackageNameProvider()
+        if (isExistingPackageInstalled(targetPackage)) {
             val archiveInfo = readArchivePackageInfo(apkFile) ?: return null
-            val signingMismatch = checkSigningMismatchIfAvailable(archiveInfo)
+            val signingMismatch = checkSigningMismatchIfAvailable(archiveInfo, targetPackage)
             if (signingMismatch != null) {
                 return signingMismatch
             }
@@ -789,25 +827,28 @@ class GithubUpdateManager(
     }
 
     @Suppress("DEPRECATION")
-    private fun checkSigningMismatchIfAvailable(archiveInfo: PackageInfo): String? {
+    private fun checkSigningMismatchIfAvailable(
+        archiveInfo: PackageInfo,
+        targetPackage: String = appContext.packageName
+    ): String? {
         val archiveDigests = extractSigningSha256Digests(archiveInfo)
         if (archiveDigests.isEmpty()) return null
         val installedInfo = runCatching {
             val pm = appContext.packageManager
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 pm.getPackageInfo(
-                    appContext.packageName,
+                    targetPackage,
                     PackageManager.PackageInfoFlags.of(
                         (PackageManager.GET_SIGNING_CERTIFICATES or PackageManager.GET_SIGNATURES).toLong()
                     )
                 )
             } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 pm.getPackageInfo(
-                    appContext.packageName,
+                    targetPackage,
                     PackageManager.GET_SIGNING_CERTIFICATES or PackageManager.GET_SIGNATURES
                 )
             } else {
-                pm.getPackageInfo(appContext.packageName, PackageManager.GET_SIGNATURES)
+                pm.getPackageInfo(targetPackage, PackageManager.GET_SIGNATURES)
             }
         }.getOrNull() ?: return null
         val installedDigests = extractSigningSha256Digests(installedInfo)
@@ -860,8 +901,9 @@ class GithubUpdateManager(
     }
 
     @Suppress("DEPRECATION")
-    fun isExistingPackageInstalled(): Boolean {
-        val pkgName = targetPackageNameProvider()
+    fun isExistingPackageInstalled(packageNameOverride: String? = null): Boolean {
+        val pkgName = packageNameOverride?.trim()?.takeIf { it.isNotEmpty() }
+            ?: targetPackageNameProvider()
         installedPackageChecker?.let { checker ->
             return checker(pkgName)
         }
@@ -877,8 +919,13 @@ class GithubUpdateManager(
     }
 
     @Suppress("DEPRECATION")
-    fun buildUninstallOldAppIntent(forActivityResult: Boolean = true): Intent {
-        val packageUri = Uri.parse("package:${targetPackageNameProvider()}")
+    fun buildUninstallOldAppIntent(
+        forActivityResult: Boolean = true,
+        packageNameOverride: String? = null
+    ): Intent {
+        val pkgName = packageNameOverride?.trim()?.takeIf { it.isNotEmpty() }
+            ?: targetPackageNameProvider()
+        val packageUri = Uri.parse("package:$pkgName")
         val deleteIntent = Intent(Intent.ACTION_DELETE, packageUri).apply {
             putExtra(Intent.EXTRA_RETURN_RESULT, true)
             if (!forActivityResult) {
@@ -946,7 +993,7 @@ class GithubUpdateManager(
                 versionCode = 10,
                 versionName = "2.8",
                 title = "Current Release • v2.8 (Build 10)",
-                summary = "New standalone package ID (com.aistudio.nichattendance.zbwkjh) installing separately alongside v2.7 without conflicts."
+                summary = "New standalone package ID (com.aistudio.nichattendance.hxkmpv) installing separately without conflicts, with active GitHub release update check and in-app update prompt."
             ),
             ReleaseChangeEntry(
                 versionCode = 9,
