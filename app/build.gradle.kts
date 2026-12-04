@@ -14,11 +14,11 @@ android {
   compileSdk { version = release(36) { minorApiLevel = 1 } }
 
   defaultConfig {
-    applicationId = "com.aistudio.nichattendance.qvmwtb"
+    applicationId = "com.aistudio.nichattendance.bndjkp"
     minSdk = 24
     targetSdk = 36
-    versionCode = 11
-    versionName = "2.9"
+    versionCode = 12
+    versionName = "2.1.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

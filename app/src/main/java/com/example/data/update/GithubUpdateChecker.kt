@@ -264,9 +264,10 @@ object VersionUpdateParser {
     }
 
     private fun isHigherRelease(candidate: VersionMetadata, currentBest: VersionMetadata): Boolean {
-        val semCmp = compareSemanticVersions(candidate.latestVersionName, currentBest.latestVersionName)
-        if (semCmp != 0) return semCmp > 0
-        return candidate.latestVersionCode > currentBest.latestVersionCode
+        if (candidate.latestVersionCode != currentBest.latestVersionCode) {
+            return candidate.latestVersionCode > currentBest.latestVersionCode
+        }
+        return compareSemanticVersions(candidate.latestVersionName, currentBest.latestVersionName) > 0
     }
 
     private fun estimateVersionCodeFromName(versionName: String, fallbackCurrentCode: Int): Int {
@@ -466,7 +467,7 @@ object VersionUpdateParser {
         return "$ur\n$reason"
     }
 
-    const val EXPECTED_PACKAGE_ID = "com.aistudio.nichattendance.qvmwtb"
+    const val EXPECTED_PACKAGE_ID = "com.aistudio.nichattendance.bndjkp"
     const val AS_PLUS_STORE_URL =
         "https://asplusstorepk-cloud.github.io/as-plus-store/?app=61#app-61"
 }
@@ -1087,9 +1088,15 @@ class GithubUpdateManager(
 
         val RELEASE_HISTORY: List<ReleaseChangeEntry> = listOf(
             ReleaseChangeEntry(
+                versionCode = 12,
+                versionName = "2.1.0",
+                title = "Current Release • v2.1.0 (Build 12)",
+                summary = "New standalone package ID (com.aistudio.nichattendance.bndjkp) installing separately without conflicts, keeping active GitHub release update check and download/install flow intact."
+            ),
+            ReleaseChangeEntry(
                 versionCode = 11,
                 versionName = "2.9",
-                title = "Current Release • v2.9 (Build 11)",
+                title = "Previous Update • v2.9 (Build 11)",
                 summary = "New standalone package ID (com.aistudio.nichattendance.qvmwtb) installing separately without conflicts, keeping active GitHub release update check and all existing features intact."
             ),
             ReleaseChangeEntry(

@@ -48,11 +48,11 @@ class GithubAndMandatoryUpdateTest {
     }
 
     @Test
-    fun v29ReleaseConfig_updatesVersionToV29WithPackageIdAndClearUninstallIntent() {
-        assertEquals("com.aistudio.nichattendance.qvmwtb", BuildConfig.APPLICATION_ID)
-        assertEquals("2.9", BuildConfig.VERSION_NAME)
-        assertEquals(11, BuildConfig.VERSION_CODE)
-        assertEquals("com.aistudio.nichattendance.qvmwtb", VersionUpdateParser.EXPECTED_PACKAGE_ID)
+    fun v210ReleaseConfig_updatesVersionToV210WithPackageIdAndClearUninstallIntent() {
+        assertEquals("com.aistudio.nichattendance.bndjkp", BuildConfig.APPLICATION_ID)
+        assertEquals("2.1.0", BuildConfig.VERSION_NAME)
+        assertEquals(12, BuildConfig.VERSION_CODE)
+        assertEquals("com.aistudio.nichattendance.bndjkp", VersionUpdateParser.EXPECTED_PACKAGE_ID)
         assertEquals(BuildConfig.VERSION_CODE, GithubUpdateManager.RELEASE_HISTORY.first().versionCode)
         assertEquals(BuildConfig.VERSION_NAME, GithubUpdateManager.RELEASE_HISTORY.first().versionName)
 
@@ -61,26 +61,26 @@ class GithubAndMandatoryUpdateTest {
             uninstallIntent.action == android.content.Intent.ACTION_DELETE ||
                 uninstallIntent.action == android.content.Intent.ACTION_UNINSTALL_PACKAGE
         )
-        assertEquals("package:com.aistudio.nichattendance.qvmwtb", uninstallIntent.dataString)
+        assertEquals("package:com.aistudio.nichattendance.bndjkp", uninstallIntent.dataString)
         assertTrue(uninstallIntent.getBooleanExtra(android.content.Intent.EXTRA_RETURN_RESULT, false))
     }
 
     @Test
     fun githubSafetyCheck_flagsInvalidEndpointsStaleReleasesAndVerifiesValidSync() {
         val validMeta = VersionMetadata(
-            latestVersionCode = 11,
-            latestVersionName = "2.9",
-            apkUrl = "https://github.com/nich-attendance/nich-attendance-3/releases/download/latest-apk/NICH-Attendance-3-v2.9-debug.apk",
-            packageId = "com.aistudio.nichattendance.qvmwtb"
+            latestVersionCode = 12,
+            latestVersionName = "2.1.0",
+            apkUrl = "https://github.com/nich-attendance/nich-attendance-3/releases/download/latest-apk/NICH-Attendance-3-v2.1.0-debug.apk",
+            packageId = "com.aistudio.nichattendance.bndjkp"
         )
         val verified = VersionUpdateParser.evaluateGitHubSafety(
             versionJsonUrl = GithubUpdateManager.DEFAULT_VERSION_JSON_URL,
             storeUrl = GithubUpdateManager.AS_PLUS_STORE_URL,
-            currentVersionCode = 11,
-            currentVersionName = "2.9",
+            currentVersionCode = 12,
+            currentVersionName = "2.1.0",
             parsedMetadata = validMeta,
             httpStatusCode = 200,
-            activePackageId = "com.aistudio.nichattendance.qvmwtb",
+            activePackageId = "com.aistudio.nichattendance.bndjkp",
             expectedPackageId = VersionUpdateParser.EXPECTED_PACKAGE_ID
         )
         assertEquals(GitHubSafetySeverity.VERIFIED, verified.severity)
@@ -89,16 +89,16 @@ class GithubAndMandatoryUpdateTest {
         assertTrue(verified.isReleaseSynced)
         assertTrue(verified.isPackageIdAligned)
         assertFalse(verified.hasIssues)
-        assertTrue(verified.headline.contains("com.aistudio.nichattendance.qvmwtb"))
+        assertTrue(verified.headline.contains("com.aistudio.nichattendance.bndjkp"))
 
         val packageMismatch = VersionUpdateParser.evaluateGitHubSafety(
             versionJsonUrl = GithubUpdateManager.DEFAULT_VERSION_JSON_URL,
             storeUrl = GithubUpdateManager.AS_PLUS_STORE_URL,
-            currentVersionCode = 11,
-            currentVersionName = "2.9",
-            parsedMetadata = validMeta.copy(packageId = "com.aistudio.nichattendance.hxkmpv"),
+            currentVersionCode = 12,
+            currentVersionName = "2.1.0",
+            parsedMetadata = validMeta.copy(packageId = "com.aistudio.nichattendance.qvmwtb"),
             httpStatusCode = 200,
-            activePackageId = "com.aistudio.nichattendance.qvmwtb",
+            activePackageId = "com.aistudio.nichattendance.bndjkp",
             expectedPackageId = VersionUpdateParser.EXPECTED_PACKAGE_ID
         )
         assertEquals(GitHubSafetySeverity.WARNING, packageMismatch.severity)
@@ -109,8 +109,8 @@ class GithubAndMandatoryUpdateTest {
         val staleRelease = VersionUpdateParser.evaluateGitHubSafety(
             versionJsonUrl = GithubUpdateManager.DEFAULT_VERSION_JSON_URL,
             storeUrl = GithubUpdateManager.AS_PLUS_STORE_URL,
-            currentVersionCode = 12,
-            currentVersionName = "3.0",
+            currentVersionCode = 13,
+            currentVersionName = "2.2.0",
             parsedMetadata = validMeta,
             httpStatusCode = 200
         )
