@@ -49,7 +49,6 @@ import com.example.data.update.GitHubSafetyReport
 import com.example.data.update.GitHubSafetySeverity
 import com.example.data.update.GithubUpdateManager
 import com.example.data.update.VersionMetadata
-import com.example.security.EnforceWindowSecureFlag
 import com.example.ui.theme.NeonAmber
 import com.example.ui.theme.NeonCyan
 import com.example.ui.theme.NeonGreen
@@ -118,14 +117,12 @@ fun AppUpdateDialog(
 
     val isDownloading = state is AppUpdateUiState.Downloading
 
-    EnforceWindowSecureFlag()
-
     AlertDialog(
         onDismissRequest = { if (!isDownloading) onDismiss() },
         properties = DialogProperties(
             dismissOnBackPress = !isDownloading,
             dismissOnClickOutside = !isDownloading,
-            securePolicy = SecureFlagPolicy.SecureOn
+            securePolicy = SecureFlagPolicy.SecureOff
         ),
         containerColor = ObsidianSurface,
         titleContentColor = TextPrimary,
@@ -133,7 +130,6 @@ fun AppUpdateDialog(
         shape = RoundedCornerShape(22.dp),
         modifier = Modifier.testTag("app_update_dialog"),
         icon = {
-            EnforceWindowSecureFlag()
             val iconTint = when (state) {
                 is AppUpdateUiState.NeedsUninstallOldApp,
                 is AppUpdateUiState.NeedsInstallPermission -> NeonAmber
@@ -454,14 +450,12 @@ fun MandatoryReinstallDialog(
 
     BackHandler(enabled = true) { /* Strictly non-dismissible until fresh app reinstall */ }
 
-    EnforceWindowSecureFlag()
-
     AlertDialog(
         onDismissRequest = { /* Strictly non-dismissible until fresh app reinstall */ },
         properties = DialogProperties(
             dismissOnBackPress = false,
             dismissOnClickOutside = false,
-            securePolicy = SecureFlagPolicy.SecureOn
+            securePolicy = SecureFlagPolicy.SecureOff
         ),
         containerColor = ObsidianSurface,
         titleContentColor = TextPrimary,
@@ -469,7 +463,6 @@ fun MandatoryReinstallDialog(
         shape = RoundedCornerShape(24.dp),
         modifier = Modifier.testTag("mandatory_reinstall_dialog"),
         icon = {
-            EnforceWindowSecureFlag()
             Icon(
                 imageVector = Icons.Rounded.SecurityUpdateWarning,
                 contentDescription = stringResource(R.string.mandatory_reinstall_title_en),

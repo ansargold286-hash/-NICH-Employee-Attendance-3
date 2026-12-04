@@ -78,7 +78,6 @@ import com.example.data.model.FaceAnalysisFrame
 import com.example.data.model.FaceBiometricMatcher
 import com.example.data.model.LivenessDirection
 import com.example.data.model.LivenessEvaluator
-import com.example.security.EnforceWindowSecureFlag
 import com.example.ui.theme.NeonBlue
 import com.example.ui.theme.NeonCyan
 import com.example.ui.theme.ObsidianVoid
@@ -128,7 +127,6 @@ fun BiometricCameraScanner(
     faceCenterAligned: Boolean = false,
     onAppLogoClick: () -> Unit = {}
 ) {
-    EnforceWindowSecureFlag()
     val context = LocalContext.current
     val appContext = context.applicationContext
     val lifecycleOwner = LocalLifecycleOwner.current

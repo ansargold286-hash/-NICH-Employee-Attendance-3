@@ -20,6 +20,7 @@ import com.example.ui.screens.EmployeeRegistrationScreen
 import com.example.ui.screens.TerminalDashboardScreen
 import com.example.ui.theme.NichAttendanceTheme
 import com.example.ui.viewmodel.TerminalUiPhase
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -37,7 +38,7 @@ class ScreenSecurityManagerTest {
     val composeRule = createAndroidComposeRule<ComponentActivity>()
 
     @Test
-    fun applicationAndMainActivity_enforceFlagSecureOnCreateAndResume() {
+    fun applicationAndMainActivity_keepFlagSecureClearedSoScreenshotsWork() {
         val app = RuntimeEnvironment.getApplication()
         assertTrue(app is NichAttendanceApplication)
 
@@ -46,30 +47,34 @@ class ScreenSecurityManagerTest {
             .start()
             .resume()
         val activity = controller.get()
-        assertTrue(
-            "MainActivity window must have FLAG_SECURE active",
+        assertFalse(
+            "MainActivity window must NOT have FLAG_SECURE set",
             ScreenSecurityManager.isSecureFlagApplied(activity.window)
         )
         assertTrue(
-            (activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE) != 0
+            (activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE) == 0
         )
 
-        // Secondary activity created inside NichAttendanceApplication must also receive FLAG_SECURE
+        // Even if FLAG_SECURE were added externally, clearSecureFlag removes it cleanly
+        activity.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        assertTrue(ScreenSecurityManager.isSecureFlagApplied(activity.window))
+        ScreenSecurityManager.clearSecureFlag(activity)
+        assertFalse(ScreenSecurityManager.isSecureFlagApplied(activity.window))
+
+        // Secondary activity created inside NichAttendanceApplication must also allow screenshots
         val secondaryController = Robolectric.buildActivity(ComponentActivity::class.java)
             .create()
             .start()
             .resume()
         val secondary: Activity = secondaryController.get()
-        assertTrue(
-            "All activities under NichAttendanceApplication must enforce FLAG_SECURE",
+        assertFalse(
+            "All activities under NichAttendanceApplication must allow screenshots",
             ScreenSecurityManager.isSecureFlagApplied(secondary.window)
         )
     }
 
     @Test
-    fun terminalDashboardAndRegistrationScreens_enforceFlagSecureWithoutBreakingUi() {
-        composeRule.activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-
+    fun terminalDashboardScreen_allowsScreenshotsWithoutBlocking() {
         composeRule.setContent {
             NichAttendanceTheme {
                 TerminalDashboardScreen(
@@ -88,14 +93,12 @@ class ScreenSecurityManagerTest {
         }
         composeRule.waitForIdle()
 
-        assertTrue(ScreenSecurityManager.isSecureFlagApplied(composeRule.activity.window))
+        assertFalse(ScreenSecurityManager.isSecureFlagApplied(composeRule.activity.window))
         composeRule.onNodeWithTag("app_logo_update_button").assertIsDisplayed()
     }
 
     @Test
-    fun employeeRegistrationScreen_enforcesFlagSecure() {
-        composeRule.activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-
+    fun employeeRegistrationScreen_allowsScreenshotsWithoutBlocking() {
         composeRule.setContent {
             NichAttendanceTheme {
                 EmployeeRegistrationScreen(
@@ -108,22 +111,21 @@ class ScreenSecurityManagerTest {
         }
         composeRule.waitForIdle()
 
-        assertTrue(ScreenSecurityManager.isSecureFlagApplied(composeRule.activity.window))
+        assertFalse(ScreenSecurityManager.isSecureFlagApplied(composeRule.activity.window))
         composeRule.onNodeWithTag("registration_app_logo_button").assertIsDisplayed()
     }
 
     @Test
-    fun updateDialogsAndLogoSheet_enforceFlagSecureAndRenderCleanly() {
-        composeRule.activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+    fun updateDialogsAndLogoSheet_allowScreenshotsAndRenderCleanly() {
         val safety = GitHubSafetyReport(
             severity = GitHubSafetySeverity.VERIFIED,
             headline = "Verified"
         )
         val meta = VersionMetadata(
-            latestVersionCode = 7,
-            latestVersionName = "2.5",
-            apkUrl = "https://github.com/nich-attendance/nich-attendance-3/releases/download/latest-apk/NICH-Attendance-3-v2.5-debug.apk",
-            packageId = "com.aistudio.nichattendance.kqnrzp"
+            latestVersionCode = 8,
+            latestVersionName = "2.6",
+            apkUrl = "https://github.com/nich-attendance/nich-attendance-3/releases/download/latest-apk/NICH-Attendance-3-v2.6-debug.apk",
+            packageId = "com.aistudio.nichattendance.mpxwzt"
         )
 
         composeRule.setContent {
@@ -141,22 +143,22 @@ class ScreenSecurityManagerTest {
         }
         composeRule.waitForIdle()
 
-        assertTrue(ScreenSecurityManager.isSecureFlagApplied(composeRule.activity.window))
+        assertFalse(ScreenSecurityManager.isSecureFlagApplied(composeRule.activity.window))
         composeRule.onNodeWithTag("logo_update_bottom_sheet").assertIsDisplayed()
         composeRule.onNodeWithTag("logo_update_button").assertIsDisplayed()
     }
 
     @Test
-    fun alertDialogs_keepFlagSecureActiveOnDialogAndHostWindows() {
+    fun alertDialogs_keepScreenshotsAllowedOnDialogAndHostWindows() {
         val safety = GitHubSafetyReport(
             severity = GitHubSafetySeverity.VERIFIED,
             headline = "Verified"
         )
         val meta = VersionMetadata(
-            latestVersionCode = 7,
-            latestVersionName = "2.5",
-            apkUrl = "https://github.com/nich-attendance/nich-attendance-3/releases/download/latest-apk/NICH-Attendance-3-v2.5-debug.apk",
-            packageId = "com.aistudio.nichattendance.kqnrzp"
+            latestVersionCode = 8,
+            latestVersionName = "2.6",
+            apkUrl = "https://github.com/nich-attendance/nich-attendance-3/releases/download/latest-apk/NICH-Attendance-3-v2.6-debug.apk",
+            packageId = "com.aistudio.nichattendance.mpxwzt"
         )
 
         composeRule.setContent {
@@ -178,7 +180,7 @@ class ScreenSecurityManagerTest {
         }
         composeRule.waitForIdle()
 
-        assertTrue(ScreenSecurityManager.isSecureFlagApplied(composeRule.activity.window))
+        assertFalse(ScreenSecurityManager.isSecureFlagApplied(composeRule.activity.window))
         composeRule.onNodeWithTag("app_update_dialog").assertIsDisplayed()
     }
 }

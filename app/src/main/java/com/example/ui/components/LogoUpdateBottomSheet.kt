@@ -55,7 +55,6 @@ import com.example.R
 import com.example.data.update.GitHubSafetyReport
 import com.example.data.update.GithubUpdateManager
 import com.example.data.update.VersionMetadata
-import com.example.security.EnforceWindowSecureFlag
 import com.example.ui.theme.NeonAmber
 import com.example.ui.theme.NeonCyan
 import com.example.ui.theme.NeonGreen
@@ -134,7 +133,6 @@ fun LogoUpdateBottomSheet(
 ) {
     if (state is LogoUpdateSheetState.Hidden) return
 
-    EnforceWindowSecureFlag()
     val isDownloading = state is LogoUpdateSheetState.Downloading
     BackHandler(enabled = !isDownloading) {
         onDismiss()

@@ -7,21 +7,21 @@ import com.example.security.ScreenSecurityManager
 
 class NichAttendanceApplication : Application() {
 
-    private val secureWindowCallbacks = object : ActivityLifecycleCallbacks {
+    private val screenshotAllowCallbacks = object : ActivityLifecycleCallbacks {
         override fun onActivityPreCreated(activity: Activity, savedInstanceState: Bundle?) {
-            ScreenSecurityManager.applySecureFlag(activity)
+            ScreenSecurityManager.clearSecureFlag(activity)
         }
 
         override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {
-            ScreenSecurityManager.applySecureFlag(activity)
+            ScreenSecurityManager.clearSecureFlag(activity)
         }
 
         override fun onActivityStarted(activity: Activity) {
-            ScreenSecurityManager.applySecureFlag(activity)
+            ScreenSecurityManager.clearSecureFlag(activity)
         }
 
         override fun onActivityResumed(activity: Activity) {
-            ScreenSecurityManager.applySecureFlag(activity)
+            ScreenSecurityManager.clearSecureFlag(activity)
         }
 
         override fun onActivityPaused(activity: Activity) = Unit
@@ -32,6 +32,6 @@ class NichAttendanceApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        registerActivityLifecycleCallbacks(secureWindowCallbacks)
+        registerActivityLifecycleCallbacks(screenshotAllowCallbacks)
     }
 }

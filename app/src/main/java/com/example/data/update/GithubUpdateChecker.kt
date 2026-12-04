@@ -256,7 +256,7 @@ object VersionUpdateParser {
             packageAligned = false
             releaseSynced = false
             severity = GitHubSafetySeverity.WARNING
-            warnings += "GitHub Package Warning: Active package ($cleanActivePackage) does not match expected v2.5 package ($cleanExpectedPackage)."
+            warnings += "GitHub Package Warning: Active package ($cleanActivePackage) does not match expected package ($cleanExpectedPackage)."
         }
 
         if (!jsonUrlOk) {
@@ -370,7 +370,7 @@ object VersionUpdateParser {
         return "$ur\n$reason"
     }
 
-    const val EXPECTED_PACKAGE_ID = "com.aistudio.nichattendance.kqnrzp"
+    const val EXPECTED_PACKAGE_ID = "com.aistudio.nichattendance.mpxwzt"
     const val AS_PLUS_STORE_URL =
         "https://asplusstorepk-cloud.github.io/as-plus-store/?app=61#app-61"
 }
@@ -943,10 +943,16 @@ class GithubUpdateManager(
 
         val RELEASE_HISTORY: List<ReleaseChangeEntry> = listOf(
             ReleaseChangeEntry(
+                versionCode = 8,
+                versionName = "2.6",
+                title = "Current Release • v2.6 (Build 8)",
+                summary = "New standalone package ID (com.aistudio.nichattendance.mpxwzt) installing alongside v2.5 without conflicts, and removed all screenshot restrictions across every screen, camera scanner, dialog, and sheet."
+            ),
+            ReleaseChangeEntry(
                 versionCode = 7,
                 versionName = "2.5",
-                title = "Current Release • v2.5 (Build 7)",
-                summary = "New standalone package ID (com.aistudio.nichattendance.kqnrzp) installing alongside older versions without package conflicts, GitHub release/update sync alignment, Uninstall-first APK update, FLAG_SECURE, and 15-day cycle intact."
+                title = "Previous Update • v2.5 (Build 7)",
+                summary = "New standalone package ID (com.aistudio.nichattendance.kqnrzp) installing alongside older versions without package conflicts, GitHub release/update sync alignment, Uninstall-first APK update, and 15-day cycle intact."
             ),
             ReleaseChangeEntry(
                 versionCode = 6,

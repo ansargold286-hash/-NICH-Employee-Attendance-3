@@ -67,7 +67,6 @@ import com.example.data.model.FaceAnalysisFrame
 import com.example.data.model.LivenessDirection
 import com.example.data.report.AttendanceEmailReporter
 import com.example.data.report.EmailReportStatus
-import com.example.security.EnforceWindowSecureFlag
 import com.example.ui.components.BiometricCameraScanner
 import com.example.ui.components.BiometricScannerMode
 import com.example.ui.components.EmployeeAvatar
@@ -99,7 +98,6 @@ fun TerminalDashboardScreen(
     onCancelCnicScan: () -> Unit = {},
     onCheckUpdatesClick: () -> Unit = {}
 ) {
-    EnforceWindowSecureFlag()
     LaunchedEffect(terminalPhase) {
         if (terminalPhase is TerminalUiPhase.Ready) {
             onStartVipScan()
