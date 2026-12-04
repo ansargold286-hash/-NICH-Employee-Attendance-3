@@ -62,4 +62,9 @@
     <string name="logo_update_close">Close</string>
     <string name="retry_button_label">Retry</string>
     <string name="logo_update_error_title">نیٹ ورک یا ڈاؤن لوڈ خرابی — دوبارہ کوشش کریں (Update Failed)</string>
+    <string name="uninstall_old_app_button">Uninstall Old App</string>
+    <string name="recheck_uninstall_status_button">Verify Uninstalled</string>
+    <string name="uninstall_old_app_required_note">Downloaded APK verified. Uninstall the existing app first to avoid package conflicts, then tap Install Update Now.</string>
+    <string name="uninstall_cancelled_retry_note">Uninstallation was cancelled or the old app is still installed. Tap Uninstall Old App to try again, then tap Verify Uninstalled.</string>
+    <string name="uninstall_launch_failed_note">Could not open the Android uninstall screen. Uninstall the existing app from Settings or retry.</string>
 </resources>

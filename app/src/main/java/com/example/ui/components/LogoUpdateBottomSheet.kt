@@ -24,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.InstallMobile
@@ -87,6 +88,14 @@ sealed interface LogoUpdateSheetState {
         val safetyReport: GitHubSafetyReport
     ) : LogoUpdateSheetState
 
+    data class NeedsUninstallOldApp(
+        val metadata: VersionMetadata,
+        val apkFile: File,
+        val safetyReport: GitHubSafetyReport,
+        val uninstallCancelled: Boolean = false,
+        val statusMessage: String? = null
+    ) : LogoUpdateSheetState
+
     data class NeedsInstallPermission(
         val metadata: VersionMetadata,
         val apkFile: File,
@@ -119,7 +128,9 @@ fun LogoUpdateBottomSheet(
     onInstallDownloadedApk: (File) -> Unit,
     onRecheckUpdates: () -> Unit,
     onOpenStoreLink: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onUninstallOldApp: (VersionMetadata, File) -> Unit = { _, _ -> },
+    onRecheckUninstallStatus: (VersionMetadata, File) -> Unit = { _, _ -> }
 ) {
     if (state is LogoUpdateSheetState.Hidden) return
 
@@ -134,6 +145,7 @@ fun LogoUpdateBottomSheet(
         is LogoUpdateSheetState.Checking -> state.safetyReport
         is LogoUpdateSheetState.UpdateAvailable -> state.safetyReport
         is LogoUpdateSheetState.Downloading -> state.safetyReport
+        is LogoUpdateSheetState.NeedsUninstallOldApp -> state.safetyReport
         is LogoUpdateSheetState.NeedsInstallPermission -> state.safetyReport
         is LogoUpdateSheetState.ReadyToInstall -> state.safetyReport
         is LogoUpdateSheetState.UpToDate -> state.safetyReport
@@ -324,6 +336,25 @@ fun LogoUpdateBottomSheet(
                             }
                         }
 
+                        is LogoUpdateSheetState.NeedsUninstallOldApp -> {
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = NeonAmber.copy(alpha = 0.12f),
+                                border = BorderStroke(1.dp, NeonAmber.copy(alpha = 0.55f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("logo_uninstall_old_app_card")
+                            ) {
+                                Text(
+                                    text = state.statusMessage
+                                        ?: stringResource(R.string.uninstall_old_app_required_note),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = NeonAmber,
+                                    modifier = Modifier.padding(12.dp)
+                                )
+                            }
+                        }
+
                         is LogoUpdateSheetState.NeedsInstallPermission -> {
                             Surface(
                                 shape = RoundedCornerShape(14.dp),
@@ -434,6 +465,58 @@ fun LogoUpdateBottomSheet(
                                 text = "Downloading ${state.progressPercent}%…",
                                 fontWeight = FontWeight.Bold
                             )
+                        }
+                    }
+
+                    is LogoUpdateSheetState.NeedsUninstallOldApp -> {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    onRecheckUninstallStatus(state.metadata, state.apkFile)
+                                },
+                                border = BorderStroke(1.dp, NeonCyan.copy(alpha = 0.6f)),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("logo_recheck_uninstall_button")
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.recheck_uninstall_status_button),
+                                    color = NeonCyan,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Button(
+                                onClick = { onUninstallOldApp(state.metadata, state.apkFile) },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = NeonAmber,
+                                    contentColor = ObsidianVoid
+                                ),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("logo_uninstall_old_app_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.DeleteOutline,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = stringResource(R.string.uninstall_old_app_button),
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
 

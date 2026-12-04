@@ -336,7 +336,9 @@ class GithubUpdateManager(
     private val versionJsonUrlProvider: () -> String = { DEFAULT_VERSION_JSON_URL },
     private val storeUrlProvider: () -> String = { AS_PLUS_STORE_URL },
     private val currentVersionCodeProvider: () -> Int = { BuildConfig.VERSION_CODE },
-    private val currentVersionNameProvider: () -> String = { BuildConfig.VERSION_NAME }
+    private val currentVersionNameProvider: () -> String = { BuildConfig.VERSION_NAME },
+    private val targetPackageNameProvider: () -> String = { context.applicationContext.packageName },
+    private val installedPackageChecker: ((String) -> Boolean)? = null
 ) {
     private val appContext = context.applicationContext
 
@@ -623,10 +625,10 @@ class GithubUpdateManager(
                     tempFile.copyTo(finalFile, overwrite = true)
                     tempFile.delete()
                 }
-                val compatIssue = verifyApkCompatibility(finalFile)
-                if (compatIssue != null) {
+                val integrityIssue = verifyApkIntegrity(finalFile)
+                if (integrityIssue != null) {
                     runCatching { finalFile.delete() }
-                    return@withContext Result.failure(IllegalStateException(compatIssue))
+                    return@withContext Result.failure(IllegalStateException(integrityIssue))
                 }
                 onProgress(100, finalFile.length(), finalFile.length())
                 Result.success(finalFile)
@@ -661,23 +663,34 @@ class GithubUpdateManager(
         }
     }
 
-    fun verifyApkCompatibility(apkFile: File): String? {
+    fun verifyApkIntegrity(apkFile: File): String? {
         if (!apkFile.exists() || apkFile.length() < MIN_VALID_APK_BYTES || !hasZipMagicHeader(apkFile)) {
             return "Downloaded APK file is incomplete or corrupted."
         }
         val archiveInfo = readArchivePackageInfo(apkFile) ?: return null
-
-        if (archiveInfo.packageName != appContext.packageName) {
-            return "Package ID mismatch (${archiveInfo.packageName} != ${appContext.packageName}). Install blocked to avoid 'App not installed' error."
+        val expectedPackage = targetPackageNameProvider()
+        if (archiveInfo.packageName != expectedPackage) {
+            return "Package ID mismatch (${archiveInfo.packageName} != $expectedPackage). Install blocked to avoid 'App not installed' error."
         }
         val archiveVersionCode = PackageInfoCompat.getLongVersionCode(archiveInfo)
         val installedCode = currentVersionCodeProvider().toLong()
         if (archiveVersionCode in 1L until installedCode) {
             return "Downloaded APK build ($archiveVersionCode) is older than installed build ($installedCode)."
         }
-        val signingMismatch = checkSigningMismatchIfAvailable(archiveInfo)
-        if (signingMismatch != null) {
-            return signingMismatch
+        return null
+    }
+
+    fun verifyApkCompatibility(apkFile: File): String? {
+        val integrityIssue = verifyApkIntegrity(apkFile)
+        if (integrityIssue != null) {
+            return integrityIssue
+        }
+        if (isExistingPackageInstalled()) {
+            val archiveInfo = readArchivePackageInfo(apkFile) ?: return null
+            val signingMismatch = checkSigningMismatchIfAvailable(archiveInfo)
+            if (signingMismatch != null) {
+                return signingMismatch
+            }
         }
         return null
     }
@@ -779,6 +792,43 @@ class GithubUpdateManager(
         }
     }
 
+    @Suppress("DEPRECATION")
+    fun isExistingPackageInstalled(): Boolean {
+        val pkgName = targetPackageNameProvider()
+        installedPackageChecker?.let { checker ->
+            return checker(pkgName)
+        }
+        return runCatching {
+            val pm = appContext.packageManager
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.getPackageInfo(pkgName, PackageManager.PackageInfoFlags.of(0L))
+            } else {
+                pm.getPackageInfo(pkgName, 0)
+            }
+            true
+        }.getOrDefault(false)
+    }
+
+    @Suppress("DEPRECATION")
+    fun buildUninstallOldAppIntent(forActivityResult: Boolean = true): Intent {
+        val packageUri = Uri.parse("package:${targetPackageNameProvider()}")
+        val deleteIntent = Intent(Intent.ACTION_DELETE, packageUri).apply {
+            putExtra(Intent.EXTRA_RETURN_RESULT, true)
+            if (!forActivityResult) {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+        }
+        if (deleteIntent.resolveActivity(appContext.packageManager) != null) {
+            return deleteIntent
+        }
+        return Intent(Intent.ACTION_UNINSTALL_PACKAGE, packageUri).apply {
+            putExtra(Intent.EXTRA_RETURN_RESULT, true)
+            if (!forActivityResult) {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+        }
+    }
+
     fun buildInstallApkIntent(apkFile: File): Intent {
         val contentUri = FileProvider.getUriForFile(
             appContext,
@@ -826,9 +876,15 @@ class GithubUpdateManager(
 
         val RELEASE_HISTORY: List<ReleaseChangeEntry> = listOf(
             ReleaseChangeEntry(
+                versionCode = 6,
+                versionName = "2.4",
+                title = "Current Release • v2.4 (Build 6)",
+                summary = "Guided Uninstall Old App -> Install New APK update flow (ACTION_DELETE -> FileProvider Install Update Now) preventing package conflicts, plus FLAG_SECURE, unified signing, and 15-day flow."
+            ),
+            ReleaseChangeEntry(
                 versionCode = 5,
                 versionName = "2.3",
-                title = "Current Release • v2.3 (Build 5)",
+                title = "Previous Update • v2.3 (Build 5)",
                 summary = "Unified signing key enforcement for smooth over-the-top GitHub APK updates, FLAG_SECURE screen capture protection, 15-day flow, and all biometric/CNIC/PDF features intact."
             ),
             ReleaseChangeEntry(

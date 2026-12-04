@@ -211,6 +211,9 @@ private fun StrictBiometricTerminalShell(
     val updateCycleManager = remember(context) { MandatoryUpdateCycleManager(context) }
     var updateUiState by remember { mutableStateOf<AppUpdateUiState>(AppUpdateUiState.Hidden) }
     var logoUpdateSheetState by remember { mutableStateOf<LogoUpdateSheetState>(LogoUpdateSheetState.Hidden) }
+    var pendingUninstallTarget by remember {
+        mutableStateOf<Triple<Boolean, VersionMetadata, java.io.File>?>(null)
+    }
     var logoOperationJob by remember { mutableStateOf<Job?>(null) }
     var dialogDownloadJob by remember { mutableStateOf<Job?>(null) }
     var safetyReport by remember(updateManager) {
@@ -225,6 +228,132 @@ private fun StrictBiometricTerminalShell(
     ) { granted ->
         if (granted && cycleEvaluation.isMandatoryReinstallDue) {
             updateCycleManager.showMandatoryUpdateNotification(forceRepost = true)
+        }
+    }
+
+    fun evaluatePostUninstallState(
+        metadata: VersionMetadata,
+        apkFile: java.io.File,
+        fromLogoSheet: Boolean,
+        warnIfStillInstalled: Boolean
+    ) {
+        val currentSafety = safetyReport ?: updateManager.validateStaticSafetyConfig()
+        val integrityIssue = updateManager.verifyApkIntegrity(apkFile)
+        if (integrityIssue != null) {
+            if (fromLogoSheet) {
+                logoUpdateSheetState = LogoUpdateSheetState.Error(
+                    metadata = metadata,
+                    message = integrityIssue,
+                    safetyReport = currentSafety
+                )
+            } else {
+                updateUiState = AppUpdateUiState.Error(metadata, integrityIssue)
+            }
+            return
+        }
+
+        if (!updateManager.isExistingPackageInstalled()) {
+            if (updateManager.canInstallPackages()) {
+                if (fromLogoSheet) {
+                    logoUpdateSheetState = LogoUpdateSheetState.ReadyToInstall(
+                        metadata = metadata,
+                        apkFile = apkFile,
+                        safetyReport = currentSafety
+                    )
+                } else {
+                    updateUiState = AppUpdateUiState.ReadyToInstall(metadata, apkFile)
+                }
+            } else {
+                if (fromLogoSheet) {
+                    logoUpdateSheetState = LogoUpdateSheetState.NeedsInstallPermission(
+                        metadata = metadata,
+                        apkFile = apkFile,
+                        safetyReport = currentSafety
+                    )
+                } else {
+                    updateUiState = AppUpdateUiState.NeedsInstallPermission(metadata, apkFile)
+                }
+            }
+        } else {
+            val cancelMsg = if (warnIfStillInstalled) {
+                context.getString(R.string.uninstall_cancelled_retry_note)
+            } else {
+                null
+            }
+            if (fromLogoSheet) {
+                logoUpdateSheetState = LogoUpdateSheetState.NeedsUninstallOldApp(
+                    metadata = metadata,
+                    apkFile = apkFile,
+                    safetyReport = currentSafety,
+                    uninstallCancelled = warnIfStillInstalled,
+                    statusMessage = cancelMsg
+                )
+            } else {
+                updateUiState = AppUpdateUiState.NeedsUninstallOldApp(
+                    metadata = metadata,
+                    apkFile = apkFile,
+                    uninstallCancelled = warnIfStillInstalled,
+                    statusMessage = cancelMsg
+                )
+            }
+        }
+    }
+
+    val uninstallOldAppLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) {
+        val target = pendingUninstallTarget
+        pendingUninstallTarget = null
+        if (target != null) {
+            evaluatePostUninstallState(
+                metadata = target.second,
+                apkFile = target.third,
+                fromLogoSheet = target.first,
+                warnIfStillInstalled = true
+            )
+            return@rememberLauncherForActivityResult
+        }
+        val currentLogo = logoUpdateSheetState
+        if (currentLogo is LogoUpdateSheetState.NeedsUninstallOldApp) {
+            evaluatePostUninstallState(
+                metadata = currentLogo.metadata,
+                apkFile = currentLogo.apkFile,
+                fromLogoSheet = true,
+                warnIfStillInstalled = true
+            )
+        }
+        val currentDialog = updateUiState
+        if (currentDialog is AppUpdateUiState.NeedsUninstallOldApp) {
+            evaluatePostUninstallState(
+                metadata = currentDialog.metadata,
+                apkFile = currentDialog.apkFile,
+                fromLogoSheet = false,
+                warnIfStillInstalled = true
+            )
+        }
+    }
+
+    fun launchUninstallOldAppFlow(
+        metadata: VersionMetadata,
+        apkFile: java.io.File,
+        fromLogoSheet: Boolean
+    ) {
+        val currentSafety = safetyReport ?: updateManager.validateStaticSafetyConfig()
+        pendingUninstallTarget = Triple(fromLogoSheet, metadata, apkFile)
+        runCatching {
+            uninstallOldAppLauncher.launch(updateManager.buildUninstallOldAppIntent(forActivityResult = true))
+        }.onFailure { err ->
+            pendingUninstallTarget = null
+            val msg = err.localizedMessage ?: context.getString(R.string.uninstall_launch_failed_note)
+            if (fromLogoSheet) {
+                logoUpdateSheetState = LogoUpdateSheetState.Error(
+                    metadata = metadata,
+                    message = msg,
+                    safetyReport = currentSafety
+                )
+            } else {
+                updateUiState = AppUpdateUiState.Error(metadata, msg)
+            }
         }
     }
 
@@ -304,12 +433,12 @@ private fun StrictBiometricTerminalShell(
                 )
             }
             result.onSuccess { apkFile ->
-                if (updateManager.canInstallPackages()) {
-                    updateUiState = AppUpdateUiState.ReadyToInstall(metadata, apkFile)
-                    launchApkInstaller(apkFile, metadata, fromLogoSheet = false)
-                } else {
-                    updateUiState = AppUpdateUiState.NeedsInstallPermission(metadata, apkFile)
-                }
+                evaluatePostUninstallState(
+                    metadata = metadata,
+                    apkFile = apkFile,
+                    fromLogoSheet = false,
+                    warnIfStillInstalled = false
+                )
             }.onFailure { err ->
                 updateManager.cleanUpIncompleteUpdateFiles()
                 updateUiState = AppUpdateUiState.Error(
@@ -344,20 +473,12 @@ private fun StrictBiometricTerminalShell(
                 )
             }
             result.onSuccess { apkFile ->
-                if (updateManager.canInstallPackages()) {
-                    logoUpdateSheetState = LogoUpdateSheetState.ReadyToInstall(
-                        metadata = metadata,
-                        apkFile = apkFile,
-                        safetyReport = currentSafety
-                    )
-                    launchApkInstaller(apkFile, metadata, fromLogoSheet = true)
-                } else {
-                    logoUpdateSheetState = LogoUpdateSheetState.NeedsInstallPermission(
-                        metadata = metadata,
-                        apkFile = apkFile,
-                        safetyReport = currentSafety
-                    )
-                }
+                evaluatePostUninstallState(
+                    metadata = metadata,
+                    apkFile = apkFile,
+                    fromLogoSheet = true,
+                    warnIfStillInstalled = false
+                )
             }.onFailure { err ->
                 updateManager.cleanUpIncompleteUpdateFiles()
                 logoUpdateSheetState = LogoUpdateSheetState.Error(
@@ -412,22 +533,44 @@ private fun StrictBiometricTerminalShell(
                     viewModel.speakMandatoryUpdatePrompt()
                 }
                 val current = updateUiState
-                if (current is AppUpdateUiState.NeedsInstallPermission &&
+                if (current is AppUpdateUiState.NeedsUninstallOldApp &&
+                    !updateManager.isExistingPackageInstalled()
+                ) {
+                    evaluatePostUninstallState(
+                        metadata = current.metadata,
+                        apkFile = current.apkFile,
+                        fromLogoSheet = false,
+                        warnIfStillInstalled = false
+                    )
+                } else if (current is AppUpdateUiState.NeedsInstallPermission &&
                     updateManager.canInstallPackages()
                 ) {
-                    updateUiState = AppUpdateUiState.ReadyToInstall(current.metadata, current.apkFile)
-                    launchApkInstaller(current.apkFile, current.metadata, fromLogoSheet = false)
+                    evaluatePostUninstallState(
+                        metadata = current.metadata,
+                        apkFile = current.apkFile,
+                        fromLogoSheet = false,
+                        warnIfStillInstalled = false
+                    )
                 }
                 val currentLogo = logoUpdateSheetState
-                if (currentLogo is LogoUpdateSheetState.NeedsInstallPermission &&
-                    updateManager.canInstallPackages()
+                if (currentLogo is LogoUpdateSheetState.NeedsUninstallOldApp &&
+                    !updateManager.isExistingPackageInstalled()
                 ) {
-                    logoUpdateSheetState = LogoUpdateSheetState.ReadyToInstall(
+                    evaluatePostUninstallState(
                         metadata = currentLogo.metadata,
                         apkFile = currentLogo.apkFile,
-                        safetyReport = currentLogo.safetyReport
+                        fromLogoSheet = true,
+                        warnIfStillInstalled = false
                     )
-                    launchApkInstaller(currentLogo.apkFile, currentLogo.metadata, fromLogoSheet = true)
+                } else if (currentLogo is LogoUpdateSheetState.NeedsInstallPermission &&
+                    updateManager.canInstallPackages()
+                ) {
+                    evaluatePostUninstallState(
+                        metadata = currentLogo.metadata,
+                        apkFile = currentLogo.apkFile,
+                        fromLogoSheet = true,
+                        warnIfStillInstalled = false
+                    )
                 }
             }
         }
@@ -501,7 +644,14 @@ private fun StrictBiometricTerminalShell(
             },
             onInstallDownloadedApk = { apkFile ->
                 val ready = logoUpdateSheetState as? LogoUpdateSheetState.ReadyToInstall
-                if (updateManager.canInstallPackages()) {
+                if (updateManager.isExistingPackageInstalled() && ready != null) {
+                    evaluatePostUninstallState(
+                        metadata = ready.metadata,
+                        apkFile = apkFile,
+                        fromLogoSheet = true,
+                        warnIfStillInstalled = false
+                    )
+                } else if (updateManager.canInstallPackages()) {
                     launchApkInstaller(apkFile, ready?.metadata, fromLogoSheet = true)
                 } else if (ready != null) {
                     logoUpdateSheetState = LogoUpdateSheetState.NeedsInstallPermission(
@@ -517,7 +667,18 @@ private fun StrictBiometricTerminalShell(
                     context.startActivity(updateManager.buildStoreUpdateIntent())
                 }
             },
-            onDismiss = { logoUpdateSheetState = LogoUpdateSheetState.Hidden }
+            onDismiss = { logoUpdateSheetState = LogoUpdateSheetState.Hidden },
+            onUninstallOldApp = { metadata, apkFile ->
+                launchUninstallOldAppFlow(metadata, apkFile, fromLogoSheet = true)
+            },
+            onRecheckUninstallStatus = { metadata, apkFile ->
+                evaluatePostUninstallState(
+                    metadata = metadata,
+                    apkFile = apkFile,
+                    fromLogoSheet = true,
+                    warnIfStillInstalled = true
+                )
+            }
         )
     } else {
         AppUpdateDialog(
@@ -531,13 +692,31 @@ private fun StrictBiometricTerminalShell(
             },
             onInstallDownloadedApk = { apkFile ->
                 val ready = updateUiState as? AppUpdateUiState.ReadyToInstall
-                if (updateManager.canInstallPackages()) {
+                if (updateManager.isExistingPackageInstalled() && ready != null) {
+                    evaluatePostUninstallState(
+                        metadata = ready.metadata,
+                        apkFile = apkFile,
+                        fromLogoSheet = false,
+                        warnIfStillInstalled = false
+                    )
+                } else if (updateManager.canInstallPackages()) {
                     launchApkInstaller(apkFile, ready?.metadata, fromLogoSheet = false)
                 } else if (ready != null) {
                     updateUiState = AppUpdateUiState.NeedsInstallPermission(ready.metadata, apkFile)
                 }
             },
-            onDismiss = { updateUiState = AppUpdateUiState.Hidden }
+            onDismiss = { updateUiState = AppUpdateUiState.Hidden },
+            onUninstallOldApp = { metadata, apkFile ->
+                launchUninstallOldAppFlow(metadata, apkFile, fromLogoSheet = false)
+            },
+            onRecheckUninstallStatus = { metadata, apkFile ->
+                evaluatePostUninstallState(
+                    metadata = metadata,
+                    apkFile = apkFile,
+                    fromLogoSheet = false,
+                    warnIfStillInstalled = true
+                )
+            }
         )
     }
 }

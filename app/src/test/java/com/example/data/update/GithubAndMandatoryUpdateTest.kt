@@ -48,12 +48,20 @@ class GithubAndMandatoryUpdateTest {
     }
 
     @Test
-    fun v23ReleaseConfig_preservesPackageNameAndBumpsVersionAboveV22() {
+    fun v24ReleaseConfig_preservesPackageNameAndBumpsVersionAboveV23() {
         assertEquals("com.aistudio.nichattendance.vtxkqm", BuildConfig.APPLICATION_ID)
-        assertEquals("2.3", BuildConfig.VERSION_NAME)
-        assertEquals(5, BuildConfig.VERSION_CODE)
+        assertEquals("2.4", BuildConfig.VERSION_NAME)
+        assertEquals(6, BuildConfig.VERSION_CODE)
         assertEquals(BuildConfig.VERSION_CODE, GithubUpdateManager.RELEASE_HISTORY.first().versionCode)
         assertEquals(BuildConfig.VERSION_NAME, GithubUpdateManager.RELEASE_HISTORY.first().versionName)
+
+        val uninstallIntent = GithubUpdateManager(context).buildUninstallOldAppIntent(forActivityResult = true)
+        assertTrue(
+            uninstallIntent.action == android.content.Intent.ACTION_DELETE ||
+                uninstallIntent.action == android.content.Intent.ACTION_UNINSTALL_PACKAGE
+        )
+        assertEquals("package:com.aistudio.nichattendance.vtxkqm", uninstallIntent.dataString)
+        assertTrue(uninstallIntent.getBooleanExtra(android.content.Intent.EXTRA_RETURN_RESULT, false))
     }
 
     @Test

@@ -2,6 +2,9 @@ package com.example.data.update
 
 import android.content.Context
 import android.content.Intent
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -289,13 +292,13 @@ class GithubUpdateCheckerTest {
         val safety = VersionUpdateParser.evaluateGitHubSafety(
             versionJsonUrl = GithubUpdateManager.DEFAULT_VERSION_JSON_URL,
             storeUrl = GithubUpdateManager.AS_PLUS_STORE_URL,
-            currentVersionCode = 5,
-            currentVersionName = "2.3",
+            currentVersionCode = 6,
+            currentVersionName = "2.4",
             parsedMetadata = VersionMetadata(
-                latestVersionCode = 5,
-                latestVersionName = "2.3",
-                apkUrl = "https://github.com/nich-attendance/nich-attendance-3/releases/download/latest-apk/NICH-Attendance-3-v2.3-debug.apk",
-                releaseNotes = "v2.3 (Build 5): Current release."
+                latestVersionCode = 6,
+                latestVersionName = "2.4",
+                apkUrl = "https://github.com/nich-attendance/nich-attendance-3/releases/download/latest-apk/NICH-Attendance-3-v2.4-debug.apk",
+                releaseNotes = "v2.4 (Build 6): Current release."
             ),
             httpStatusCode = 200
         )
@@ -305,10 +308,10 @@ class GithubUpdateCheckerTest {
                 LogoUpdateBottomSheet(
                     state = LogoUpdateSheetState.UpToDate(
                         remoteMetadata = VersionMetadata(
-                            latestVersionCode = 5,
-                            latestVersionName = "2.3",
-                            apkUrl = "https://github.com/nich-attendance/nich-attendance-3/releases/download/latest-apk/NICH-Attendance-3-v2.3-debug.apk",
-                            releaseNotes = "v2.3 (Build 5): Current release."
+                            latestVersionCode = 6,
+                            latestVersionName = "2.4",
+                            apkUrl = "https://github.com/nich-attendance/nich-attendance-3/releases/download/latest-apk/NICH-Attendance-3-v2.4-debug.apk",
+                            releaseNotes = "v2.4 (Build 6): Current release."
                         ),
                         safetyReport = safety
                     ),
@@ -325,7 +328,8 @@ class GithubUpdateCheckerTest {
         composeRule.onNodeWithTag("logo_update_bottom_sheet").assertIsDisplayed()
         composeRule.onNodeWithTag("logo_up_to_date_details").assertIsDisplayed()
         composeRule.onNodeWithTag("logo_update_button").assertDoesNotExist()
-        composeRule.onNodeWithText("Current Release • v2.3 (Build 5)").assertIsDisplayed()
+        composeRule.onNodeWithText("Current Release • v2.4 (Build 6)").assertIsDisplayed()
+        composeRule.onNodeWithText("Previous Update • v2.3 (Build 5)").assertIsDisplayed()
         composeRule.onNodeWithText("Previous Update • v2.2 (Build 4)").assertIsDisplayed()
         composeRule.onNodeWithText("Previous Update • v2.1 (Build 3)").assertIsDisplayed()
         composeRule.onNodeWithText("Previous Update • v2.0 (Build 2)").assertIsDisplayed()
@@ -457,5 +461,136 @@ class GithubUpdateCheckerTest {
         composeRule.onNodeWithText("Retry").assertIsDisplayed()
         composeRule.onNodeWithTag("logo_retry_button").performClick()
         assertEquals(1, retryClicks.get())
+    }
+
+    @Test
+    fun uninstallFirstFlow_blocksDirectInstallWhenPresentHandlesCancelAndActivatesInstallAfterUninstall() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val updatesDir = File(context.cacheDir, GithubUpdateManager.APK_UPDATES_DIR).apply { mkdirs() }
+        val apkFile = File(updatesDir, "NICH-Attendance-3-v2.4.apk").apply {
+            writeBytes(("PK\u0003\u0004" + "VALID_APK_PAYLOAD_".repeat(20)).toByteArray(StandardCharsets.US_ASCII))
+        }
+        var oldInstalled = true
+        val manager = GithubUpdateManager(
+            context = context,
+            targetPackageNameProvider = { "com.aistudio.nichattendance.vtxkqm" },
+            installedPackageChecker = { oldInstalled }
+        )
+
+        try {
+            assertTrue(manager.isExistingPackageInstalled())
+            assertNull(manager.verifyApkIntegrity(apkFile))
+
+            val meta = VersionMetadata(
+                latestVersionCode = 6,
+                latestVersionName = "2.4",
+                apkUrl = "https://github.com/nich-attendance/nich-attendance-3/releases/download/latest-apk/NICH-Attendance-3-v2.4-debug.apk"
+            )
+            val uninstallClicks = AtomicInteger(0)
+            val recheckClicks = AtomicInteger(0)
+            val installClicks = AtomicInteger(0)
+
+            var dialogState: AppUpdateUiState by androidx.compose.runtime.mutableStateOf(
+                AppUpdateUiState.NeedsUninstallOldApp(
+                    metadata = meta,
+                    apkFile = apkFile,
+                    uninstallCancelled = true,
+                    statusMessage = "Uninstallation was cancelled or the old app is still installed."
+                )
+            )
+
+            composeRule.setContent {
+                NichAttendanceTheme {
+                    AppUpdateDialog(
+                        state = dialogState,
+                        onDownloadUpdate = {},
+                        onRequestInstallPermission = {},
+                        onInstallDownloadedApk = { installClicks.incrementAndGet() },
+                        onDismiss = {},
+                        onUninstallOldApp = { _, _ -> uninstallClicks.incrementAndGet() },
+                        onRecheckUninstallStatus = { _, _ ->
+                            recheckClicks.incrementAndGet()
+                            oldInstalled = false
+                            if (!manager.isExistingPackageInstalled()) {
+                                dialogState = AppUpdateUiState.ReadyToInstall(meta, apkFile)
+                            }
+                        }
+                    )
+                }
+            }
+
+            composeRule.onNodeWithTag("uninstall_old_app_prompt").assertIsDisplayed()
+            composeRule.onNodeWithTag("uninstall_old_app_button").assertIsDisplayed()
+            composeRule.onNodeWithTag("install_downloaded_apk_button").assertDoesNotExist()
+            composeRule.onNodeWithTag("uninstall_old_app_button").performClick()
+            assertEquals(1, uninstallClicks.get())
+
+            // Simulate user finished uninstalling -> Verify Uninstalled activates Install Update Now
+            composeRule.onNodeWithTag("recheck_uninstall_button").performClick()
+            composeRule.waitForIdle()
+            assertEquals(1, recheckClicks.get())
+            assertNull(manager.verifyApkCompatibility(apkFile))
+
+            composeRule.onNodeWithTag("install_downloaded_apk_button").assertIsDisplayed()
+            composeRule.onNodeWithTag("install_downloaded_apk_button").performClick()
+            assertEquals(1, installClicks.get())
+
+            val installIntent = manager.buildInstallApkIntent(apkFile)
+            assertEquals(Intent.ACTION_VIEW, installIntent.action)
+            assertTrue(installIntent.data.toString().contains("fileprovider"))
+        } finally {
+            apkFile.delete()
+        }
+    }
+
+    @Test
+    fun logoUpdateBottomSheet_uninstallFirstStateShowsUninstallAndRecheckThenInstallButton() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val safety = GithubUpdateManager(context).validateStaticSafetyConfig()
+        val meta = VersionMetadata(
+            latestVersionCode = 6,
+            latestVersionName = "2.4",
+            apkUrl = "https://github.com/nich-attendance/nich-attendance-3/releases/download/latest-apk/NICH-Attendance-3-v2.4-debug.apk"
+        )
+        val dummyApk = File(context.cacheDir, "dummy_v24.apk")
+        val uninstallClicks = AtomicInteger(0)
+        val installClicks = AtomicInteger(0)
+
+        var sheetState: LogoUpdateSheetState by androidx.compose.runtime.mutableStateOf(
+            LogoUpdateSheetState.NeedsUninstallOldApp(
+                metadata = meta,
+                apkFile = dummyApk,
+                safetyReport = safety
+            )
+        )
+
+        composeRule.setContent {
+            NichAttendanceTheme {
+                LogoUpdateBottomSheet(
+                    state = sheetState,
+                    onStartUpdateDownload = {},
+                    onRequestInstallPermission = {},
+                    onInstallDownloadedApk = { installClicks.incrementAndGet() },
+                    onRecheckUpdates = {},
+                    onOpenStoreLink = {},
+                    onDismiss = {},
+                    onUninstallOldApp = { _, _ -> uninstallClicks.incrementAndGet() },
+                    onRecheckUninstallStatus = { _, _ ->
+                        sheetState = LogoUpdateSheetState.ReadyToInstall(meta, dummyApk, safety)
+                    }
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("logo_uninstall_old_app_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("logo_uninstall_old_app_button").performClick()
+        assertEquals(1, uninstallClicks.get())
+
+        composeRule.onNodeWithTag("logo_recheck_uninstall_button").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("logo_install_apk_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("logo_install_apk_button").performClick()
+        assertEquals(1, installClicks.get())
     }
 }

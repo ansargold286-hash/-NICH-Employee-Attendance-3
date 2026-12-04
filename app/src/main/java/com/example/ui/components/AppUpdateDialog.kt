@@ -15,6 +15,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.InstallMobile
 import androidx.compose.material.icons.rounded.SecurityUpdateWarning
@@ -71,6 +72,13 @@ sealed interface AppUpdateUiState {
         val totalBytes: Long
     ) : AppUpdateUiState
 
+    data class NeedsUninstallOldApp(
+        val metadata: VersionMetadata,
+        val apkFile: File,
+        val uninstallCancelled: Boolean = false,
+        val statusMessage: String? = null
+    ) : AppUpdateUiState
+
     data class NeedsInstallPermission(
         val metadata: VersionMetadata,
         val apkFile: File
@@ -94,12 +102,15 @@ fun AppUpdateDialog(
     onRequestInstallPermission: () -> Unit,
     onInstallDownloadedApk: (File) -> Unit,
     onDismiss: () -> Unit,
-    safetyReport: GitHubSafetyReport? = null
+    safetyReport: GitHubSafetyReport? = null,
+    onUninstallOldApp: (VersionMetadata, File) -> Unit = { _, _ -> },
+    onRecheckUninstallStatus: (VersionMetadata, File) -> Unit = { _, _ -> }
 ) {
     val metadata = when (state) {
         AppUpdateUiState.Hidden -> return
         is AppUpdateUiState.Available -> state.metadata
         is AppUpdateUiState.Downloading -> state.metadata
+        is AppUpdateUiState.NeedsUninstallOldApp -> state.metadata
         is AppUpdateUiState.NeedsInstallPermission -> state.metadata
         is AppUpdateUiState.ReadyToInstall -> state.metadata
         is AppUpdateUiState.Error -> state.metadata
@@ -124,12 +135,14 @@ fun AppUpdateDialog(
         icon = {
             EnforceWindowSecureFlag()
             val iconTint = when (state) {
+                is AppUpdateUiState.NeedsUninstallOldApp,
                 is AppUpdateUiState.NeedsInstallPermission -> NeonAmber
                 is AppUpdateUiState.Error -> NeonRed
                 is AppUpdateUiState.ReadyToInstall -> NeonGreen
                 else -> NeonCyan
             }
             val iconVector = when (state) {
+                is AppUpdateUiState.NeedsUninstallOldApp -> Icons.Rounded.DeleteOutline
                 is AppUpdateUiState.NeedsInstallPermission -> Icons.Rounded.SecurityUpdateWarning
                 is AppUpdateUiState.ReadyToInstall -> Icons.Rounded.InstallMobile
                 else -> Icons.Rounded.SystemUpdate
@@ -241,6 +254,36 @@ fun AppUpdateDialog(
                         }
                     }
 
+                    is AppUpdateUiState.NeedsUninstallOldApp -> {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("uninstall_old_app_prompt"),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = state.statusMessage
+                                    ?: stringResource(R.string.uninstall_old_app_required_note),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (state.uninstallCancelled) NeonAmber else TextPrimary
+                            )
+                            TextButton(
+                                onClick = {
+                                    onRecheckUninstallStatus(state.metadata, state.apkFile)
+                                },
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("recheck_uninstall_button")
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.recheck_uninstall_status_button),
+                                    color = NeonCyan,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                    }
+
                     is AppUpdateUiState.NeedsInstallPermission -> {
                         Text(
                             text = stringResource(R.string.install_permission_required_note),
@@ -297,6 +340,31 @@ fun AppUpdateDialog(
                             } else {
                                 stringResource(R.string.download_update_button)
                             },
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+
+                is AppUpdateUiState.NeedsUninstallOldApp -> {
+                    Button(
+                        onClick = { onUninstallOldApp(state.metadata, state.apkFile) },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = NeonAmber,
+                            contentColor = ObsidianVoid
+                        ),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("uninstall_old_app_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.DeleteOutline,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(R.string.uninstall_old_app_button),
                             fontWeight = FontWeight.Bold
                         )
                     }
