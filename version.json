@@ -1,7 +1,7 @@
 {
-  "latestVersionCode": 8,
-  "latestVersionName": "2.6",
-  "packageId": "com.aistudio.nichattendance.mpxwzt",
-  "apkUrl": "https://github.com/nich-attendance/nich-attendance-3/releases/download/latest-apk/NICH-Attendance-3-v2.6-debug.apk",
-  "releaseNotes": "v2.6 (Build 8): New standalone package ID (com.aistudio.nichattendance.mpxwzt) installing alongside v2.5, with all screenshot restrictions removed across all screens and dialogs."
+  "latestVersionCode": 9,
+  "latestVersionName": "2.7",
+  "packageId": "com.aistudio.nichattendance.rtyvnq",
+  "apkUrl": "https://github.com/nich-attendance/nich-attendance-3/releases/download/latest-apk/NICH-Attendance-3-v2.7-debug.apk",
+  "releaseNotes": "v2.7 (Build 9): New standalone package ID (com.aistudio.nichattendance.rtyvnq) installing separately alongside v2.6 without conflicts."
 }

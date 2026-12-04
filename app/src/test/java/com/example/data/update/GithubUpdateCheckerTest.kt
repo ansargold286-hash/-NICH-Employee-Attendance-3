@@ -53,22 +53,22 @@ class GithubUpdateCheckerTest {
     fun versionUpdateParser_parsesMetadataAndComparesVersionCodesCorrectly() {
         val raw = """
             {
-              "latestVersionCode": 8,
-              "latestVersionName": "v2.6",
-              "packageId": "com.aistudio.nichattendance.mpxwzt",
-              "apkUrl": "https://github.com/nich-org/attendance/releases/download/latest-apk/NICH-Attendance-3-v2.6-debug.apk",
-              "releaseNotes": "Unrestricted screenshots v2.6"
+              "latestVersionCode": 9,
+              "latestVersionName": "v2.7",
+              "packageId": "com.aistudio.nichattendance.rtyvnq",
+              "apkUrl": "https://github.com/nich-org/attendance/releases/download/latest-apk/NICH-Attendance-3-v2.7-debug.apk",
+              "releaseNotes": "Standalone v2.7 package alignment"
             }
         """.trimIndent()
 
         val meta = VersionUpdateParser.parseVersionJson(raw)
         assertNotNull(meta)
-        assertEquals(8, meta?.latestVersionCode)
-        assertEquals("2.6", meta?.latestVersionName)
-        assertEquals("com.aistudio.nichattendance.mpxwzt", meta?.packageId)
+        assertEquals(9, meta?.latestVersionCode)
+        assertEquals("2.7", meta?.latestVersionName)
+        assertEquals("com.aistudio.nichattendance.rtyvnq", meta?.packageId)
         assertTrue(VersionUpdateParser.isUpdateAvailable(meta, currentVersionCode = 2))
-        assertFalse(VersionUpdateParser.isUpdateAvailable(meta, currentVersionCode = 8))
         assertFalse(VersionUpdateParser.isUpdateAvailable(meta, currentVersionCode = 9))
+        assertFalse(VersionUpdateParser.isUpdateAvailable(meta, currentVersionCode = 10))
 
         assertNull(VersionUpdateParser.parseVersionJson("""{"latestVersionCode": 0, "apkUrl": "invalid"}"""))
         assertFalse(VersionUpdateParser.isConfiguredVersionJsonUrl("https://github.com/OWNER/REPO/releases/download/latest-apk/version.json"))
@@ -291,20 +291,20 @@ class GithubUpdateCheckerTest {
     @Test
     fun logoUpdateBottomSheet_showsPreviousAndCurrentUpdateDetailsWhenNoUpdateAvailable() {
         val meta = VersionMetadata(
-            latestVersionCode = 8,
-            latestVersionName = "2.6",
-            packageId = "com.aistudio.nichattendance.mpxwzt",
-            apkUrl = "https://github.com/nich-attendance/nich-attendance-3/releases/download/latest-apk/NICH-Attendance-3-v2.6-debug.apk",
-            releaseNotes = "v2.6 (Build 8): Current release."
+            latestVersionCode = 9,
+            latestVersionName = "2.7",
+            packageId = "com.aistudio.nichattendance.rtyvnq",
+            apkUrl = "https://github.com/nich-attendance/nich-attendance-3/releases/download/latest-apk/NICH-Attendance-3-v2.7-debug.apk",
+            releaseNotes = "v2.7 (Build 9): Current release."
         )
         val safety = VersionUpdateParser.evaluateGitHubSafety(
             versionJsonUrl = GithubUpdateManager.DEFAULT_VERSION_JSON_URL,
             storeUrl = GithubUpdateManager.AS_PLUS_STORE_URL,
-            currentVersionCode = 8,
-            currentVersionName = "2.6",
+            currentVersionCode = 9,
+            currentVersionName = "2.7",
             parsedMetadata = meta,
             httpStatusCode = 200,
-            activePackageId = "com.aistudio.nichattendance.mpxwzt",
+            activePackageId = "com.aistudio.nichattendance.rtyvnq",
             expectedPackageId = VersionUpdateParser.EXPECTED_PACKAGE_ID
         )
 
@@ -328,7 +328,8 @@ class GithubUpdateCheckerTest {
         composeRule.onNodeWithTag("logo_update_bottom_sheet").assertIsDisplayed()
         composeRule.onNodeWithTag("logo_up_to_date_details").assertIsDisplayed()
         composeRule.onNodeWithTag("logo_update_button").assertDoesNotExist()
-        composeRule.onNodeWithText("Current Release • v2.6 (Build 8)").assertIsDisplayed()
+        composeRule.onNodeWithText("Current Release • v2.7 (Build 9)").assertIsDisplayed()
+        composeRule.onNodeWithText("Previous Update • v2.6 (Build 8)").assertIsDisplayed()
         composeRule.onNodeWithText("Previous Update • v2.5 (Build 7)").assertIsDisplayed()
         composeRule.onNodeWithText("Previous Update • v2.4 (Build 6)").assertIsDisplayed()
         composeRule.onNodeWithText("Previous Update • v2.3 (Build 5)").assertIsDisplayed()
@@ -336,7 +337,7 @@ class GithubUpdateCheckerTest {
         composeRule.onNodeWithText("Previous Update • v2.1 (Build 3)").assertIsDisplayed()
         composeRule.onNodeWithText("Previous Update • v2.0 (Build 2)").assertIsDisplayed()
         composeRule.onNodeWithText(
-            "Package: com.aistudio.nichattendance.mpxwzt • Store: ${GithubUpdateManager.AS_PLUS_STORE_URL}"
+            "Package: com.aistudio.nichattendance.rtyvnq • Store: ${GithubUpdateManager.AS_PLUS_STORE_URL}"
         ).assertIsDisplayed()
         composeRule.onNodeWithTag("logo_recheck_updates_button").assertIsDisplayed()
     }
@@ -472,13 +473,13 @@ class GithubUpdateCheckerTest {
     fun uninstallFirstFlow_blocksDirectInstallWhenPresentHandlesCancelAndActivatesInstallAfterUninstall() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val updatesDir = File(context.cacheDir, GithubUpdateManager.APK_UPDATES_DIR).apply { mkdirs() }
-        val apkFile = File(updatesDir, "NICH-Attendance-3-v2.6.apk").apply {
+        val apkFile = File(updatesDir, "NICH-Attendance-3-v2.7.apk").apply {
             writeBytes(("PK\u0003\u0004" + "VALID_APK_PAYLOAD_".repeat(20)).toByteArray(StandardCharsets.US_ASCII))
         }
         var oldInstalled = true
         val manager = GithubUpdateManager(
             context = context,
-            targetPackageNameProvider = { "com.aistudio.nichattendance.mpxwzt" },
+            targetPackageNameProvider = { "com.aistudio.nichattendance.rtyvnq" },
             installedPackageChecker = { oldInstalled }
         )
 
@@ -487,10 +488,10 @@ class GithubUpdateCheckerTest {
             assertNull(manager.verifyApkIntegrity(apkFile))
 
             val meta = VersionMetadata(
-                latestVersionCode = 8,
-                latestVersionName = "2.6",
-                packageId = "com.aistudio.nichattendance.mpxwzt",
-                apkUrl = "https://github.com/nich-attendance/nich-attendance-3/releases/download/latest-apk/NICH-Attendance-3-v2.6-debug.apk"
+                latestVersionCode = 9,
+                latestVersionName = "2.7",
+                packageId = "com.aistudio.nichattendance.rtyvnq",
+                apkUrl = "https://github.com/nich-attendance/nich-attendance-3/releases/download/latest-apk/NICH-Attendance-3-v2.7-debug.apk"
             )
             val uninstallClicks = AtomicInteger(0)
             val recheckClicks = AtomicInteger(0)
@@ -543,7 +544,7 @@ class GithubUpdateCheckerTest {
 
             val installIntent = manager.buildInstallApkIntent(apkFile)
             assertEquals(Intent.ACTION_VIEW, installIntent.action)
-            assertTrue(installIntent.data.toString().contains("com.aistudio.nichattendance.mpxwzt.fileprovider"))
+            assertTrue(installIntent.data.toString().contains("com.aistudio.nichattendance.rtyvnq.fileprovider"))
         } finally {
             apkFile.delete()
         }
@@ -554,12 +555,12 @@ class GithubUpdateCheckerTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val safety = GithubUpdateManager(context).validateStaticSafetyConfig()
         val meta = VersionMetadata(
-            latestVersionCode = 8,
-            latestVersionName = "2.6",
-            packageId = "com.aistudio.nichattendance.mpxwzt",
-            apkUrl = "https://github.com/nich-attendance/nich-attendance-3/releases/download/latest-apk/NICH-Attendance-3-v2.6-debug.apk"
+            latestVersionCode = 9,
+            latestVersionName = "2.7",
+            packageId = "com.aistudio.nichattendance.rtyvnq",
+            apkUrl = "https://github.com/nich-attendance/nich-attendance-3/releases/download/latest-apk/NICH-Attendance-3-v2.7-debug.apk"
         )
-        val dummyApk = File(context.cacheDir, "dummy_v26.apk")
+        val dummyApk = File(context.cacheDir, "dummy_v27.apk")
         val uninstallClicks = AtomicInteger(0)
         val installClicks = AtomicInteger(0)
 

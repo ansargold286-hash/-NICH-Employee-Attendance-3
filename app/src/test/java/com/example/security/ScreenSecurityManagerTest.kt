@@ -122,10 +122,10 @@ class ScreenSecurityManagerTest {
             headline = "Verified"
         )
         val meta = VersionMetadata(
-            latestVersionCode = 8,
-            latestVersionName = "2.6",
-            apkUrl = "https://github.com/nich-attendance/nich-attendance-3/releases/download/latest-apk/NICH-Attendance-3-v2.6-debug.apk",
-            packageId = "com.aistudio.nichattendance.mpxwzt"
+            latestVersionCode = 9,
+            latestVersionName = "2.7",
+            apkUrl = "https://github.com/nich-attendance/nich-attendance-3/releases/download/latest-apk/NICH-Attendance-3-v2.7-debug.apk",
+            packageId = "com.aistudio.nichattendance.rtyvnq"
         )
 
         composeRule.setContent {
@@ -155,10 +155,10 @@ class ScreenSecurityManagerTest {
             headline = "Verified"
         )
         val meta = VersionMetadata(
-            latestVersionCode = 8,
-            latestVersionName = "2.6",
-            apkUrl = "https://github.com/nich-attendance/nich-attendance-3/releases/download/latest-apk/NICH-Attendance-3-v2.6-debug.apk",
-            packageId = "com.aistudio.nichattendance.mpxwzt"
+            latestVersionCode = 9,
+            latestVersionName = "2.7",
+            apkUrl = "https://github.com/nich-attendance/nich-attendance-3/releases/download/latest-apk/NICH-Attendance-3-v2.7-debug.apk",
+            packageId = "com.aistudio.nichattendance.rtyvnq"
         )
 
         composeRule.setContent {
