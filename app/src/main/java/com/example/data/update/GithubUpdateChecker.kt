@@ -370,7 +370,7 @@ object VersionUpdateParser {
         return "$ur\n$reason"
     }
 
-    const val EXPECTED_PACKAGE_ID = "com.aistudio.nichattendance.rtyvnq"
+    const val EXPECTED_PACKAGE_ID = "com.aistudio.nichattendance.zbwkjh"
     const val AS_PLUS_STORE_URL =
         "https://asplusstorepk-cloud.github.io/as-plus-store/?app=61#app-61"
 }
@@ -943,9 +943,15 @@ class GithubUpdateManager(
 
         val RELEASE_HISTORY: List<ReleaseChangeEntry> = listOf(
             ReleaseChangeEntry(
+                versionCode = 10,
+                versionName = "2.8",
+                title = "Current Release • v2.8 (Build 10)",
+                summary = "New standalone package ID (com.aistudio.nichattendance.zbwkjh) installing separately alongside v2.7 without conflicts."
+            ),
+            ReleaseChangeEntry(
                 versionCode = 9,
                 versionName = "2.7",
-                title = "Current Release • v2.7 (Build 9)",
+                title = "Previous Update • v2.7 (Build 9)",
                 summary = "New standalone package ID (com.aistudio.nichattendance.rtyvnq) installing separately alongside v2.6 without conflicts, keeping unrestricted screenshots and all existing features intact."
             ),
             ReleaseChangeEntry(

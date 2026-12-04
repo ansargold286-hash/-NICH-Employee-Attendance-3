@@ -1,7 +1,7 @@
 {
-  "latestVersionCode": 9,
-  "latestVersionName": "2.7",
-  "packageId": "com.aistudio.nichattendance.rtyvnq",
-  "apkUrl": "https://github.com/nich-attendance/nich-attendance-3/releases/download/latest-apk/NICH-Attendance-3-v2.7-debug.apk",
-  "releaseNotes": "v2.7 (Build 9): New standalone package ID (com.aistudio.nichattendance.rtyvnq) installing separately alongside v2.6 without conflicts."
+  "latestVersionCode": 10,
+  "latestVersionName": "2.8",
+  "packageId": "com.aistudio.nichattendance.zbwkjh",
+  "apkUrl": "https://github.com/nich-attendance/nich-attendance-3/releases/download/latest-apk/NICH-Attendance-3-v2.8-debug.apk",
+  "releaseNotes": "v2.8 (Build 10): New standalone package ID (com.aistudio.nichattendance.zbwkjh) installing separately without conflicts."
 }

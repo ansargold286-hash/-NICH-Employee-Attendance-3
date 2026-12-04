@@ -124,12 +124,12 @@ jobs:
           printf '%s\n' "$BADGING_OUTPUT" | head -n 10
           python3 -m zipfile -t "$APK_SRC"
 
-          VERSION_CODE="$(grep -m1 'versionCode' app/build.gradle.kts | sed -E 's/.*=[[:space:]]*([0-9]+).*/\1/' || echo '9')"
-          VERSION_NAME="$(grep -m1 'versionName' app/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/' || echo '2.7')"
+          VERSION_CODE="$(grep -m1 'versionCode' app/build.gradle.kts | sed -E 's/.*=[[:space:]]*([0-9]+).*/\1/' || echo '10')"
+          VERSION_NAME="$(grep -m1 'versionName' app/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/' || echo '2.8')"
           PACKAGE_ID="$(grep -m1 'applicationId' app/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/' || true)"
           echo "Verified Package ID: $PACKAGE_ID (v$VERSION_NAME / Build $VERSION_CODE)"
-          test "$PACKAGE_ID" = "com.aistudio.nichattendance.rtyvnq"
-          printf '%s\n' "$BADGING_OUTPUT" | grep -q "package: name='com.aistudio.nichattendance.rtyvnq'"
+          test "$PACKAGE_ID" = "com.aistudio.nichattendance.zbwkjh"
+          printf '%s\n' "$BADGING_OUTPUT" | grep -q "package: name='com.aistudio.nichattendance.zbwkjh'"
 
           APK_NAME="NICH-Attendance-3-v${VERSION_NAME}-debug.apk"
           ZIP_NAME="NICH-Attendance-3-v${VERSION_NAME}-debug-apk.zip"
