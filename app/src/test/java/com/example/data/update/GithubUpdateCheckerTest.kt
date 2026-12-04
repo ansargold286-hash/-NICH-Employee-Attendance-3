@@ -671,4 +671,234 @@ class GithubUpdateCheckerTest {
             runCatching { serverSocket.close() }
         }
     }
+
+    @Test
+    fun parseGitHubReleaseApiJson_picksHighestVersionApkWhenOldApksExistAndAvoidsSameVersionFalseLoop() {
+        val multiAssetReleaseJson = """
+            {
+              "tag_name": "latest-apk",
+              "body": "## NICH Employee Attendance 3 v2.10\nBuild 12\npackageId: com.aistudio.nichattendance.qvmwtb",
+              "assets": [
+                {
+                  "name": "NICH-Attendance-3-v2.5-debug.apk",
+                  "updated_at": "2026-12-01T10:00:00Z",
+                  "browser_download_url": "https://github.com/ansargold286/nich/releases/download/latest-apk/NICH-Attendance-3-v2.5-debug.apk"
+                },
+                {
+                  "name": "NICH-Attendance-3-v2.10-debug.apk",
+                  "updated_at": "2026-12-04T12:00:00Z",
+                  "browser_download_url": "https://github.com/ansargold286/nich/releases/download/latest-apk/NICH-Attendance-3-v2.10-debug.apk"
+                },
+                {
+                  "name": "NICH-Attendance-3-v2.9-debug.apk",
+                  "updated_at": "2026-12-03T12:00:00Z",
+                  "browser_download_url": "https://github.com/ansargold286/nich/releases/download/latest-apk/NICH-Attendance-3-v2.9-debug.apk"
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val parsed = VersionUpdateParser.parseGitHubReleaseApiJson(multiAssetReleaseJson, currentVersionCode = 11)
+        assertNotNull(parsed)
+        assertEquals("2.10", parsed?.latestVersionName)
+        assertEquals(12, parsed?.latestVersionCode)
+        assertEquals("com.aistudio.nichattendance.qvmwtb", parsed?.packageId)
+        assertTrue(parsed?.apkUrl.orEmpty().endsWith("NICH-Attendance-3-v2.10-debug.apk"))
+        assertTrue(VersionUpdateParser.isUpdateAvailable(parsed, currentVersionCode = 11, currentVersionName = "2.9"))
+
+        // Same version v2.9 without explicit versionCode in body must NOT false-loop
+        val sameVersionReleaseJson = """
+            {
+              "tag_name": "latest-apk",
+              "body": "Latest build v2.9",
+              "assets": [
+                {
+                  "name": "NICH-Attendance-3-v2.9-debug.apk",
+                  "browser_download_url": "https://github.com/ansargold286/nich/releases/download/latest-apk/NICH-Attendance-3-v2.9-debug.apk"
+                }
+              ]
+            }
+        """.trimIndent()
+        val sameParsed = VersionUpdateParser.parseGitHubReleaseApiJson(sameVersionReleaseJson, currentVersionCode = 11)
+        assertNotNull(sameParsed)
+        assertEquals(11, sameParsed?.latestVersionCode)
+        assertFalse(VersionUpdateParser.isUpdateAvailable(sameParsed, currentVersionCode = 11, currentVersionName = "2.9"))
+    }
+
+    @Test
+    fun parseGitHubReleasesListJson_andCacheBusterWorkAcrossTaggedReleases() {
+        val listJson = """
+            [
+              {
+                "tag_name": "v3.1",
+                "draft": true,
+                "assets": [
+                  {
+                    "name": "NICH-Attendance-3-v3.1-debug.apk",
+                    "browser_download_url": "https://github.com/ansargold286/nich/releases/download/v3.1/NICH-Attendance-3-v3.1-debug.apk"
+                  }
+                ]
+              },
+              {
+                "tag_name": "v2.8",
+                "draft": false,
+                "assets": [
+                  {
+                    "name": "NICH-Attendance-3-v2.8-debug.apk",
+                    "browser_download_url": "https://github.com/ansargold286/nich/releases/download/v2.8/NICH-Attendance-3-v2.8-debug.apk"
+                  }
+                ]
+              },
+              {
+                "tag_name": "v3.0",
+                "draft": false,
+                "body": "versionCode: 12\npackageId: com.aistudio.nichattendance.qvmwtb",
+                "assets": [
+                  {
+                    "name": "NICH-Attendance-3-v3.0-debug.apk",
+                    "browser_download_url": "https://github.com/ansargold286/nich/releases/download/v3.0/NICH-Attendance-3-v3.0-debug.apk"
+                  }
+                ]
+              }
+            ]
+        """.trimIndent()
+        val best = VersionUpdateParser.parseGitHubReleasesListJson(
+            rawJson = listJson,
+            currentVersionCode = 11,
+            currentVersionName = "2.9"
+        )
+        assertNotNull(best)
+        assertEquals("3.0", best?.latestVersionName)
+        assertEquals(12, best?.latestVersionCode)
+
+        assertEquals(
+            "https://github.com/ansargold286/nich/releases/download/latest-apk/version.json?_cb=12345",
+            VersionUpdateParser.appendCacheBusterIfRemoteHttps(
+                "https://github.com/ansargold286/nich/releases/download/latest-apk/version.json",
+                cacheToken = 12345L
+            )
+        )
+        assertEquals(
+            "http://127.0.0.1:8080/version.json",
+            VersionUpdateParser.appendCacheBusterIfRemoteHttps("http://127.0.0.1:8080/version.json", cacheToken = 12345L)
+        )
+    }
+
+    @Test
+    fun olderInstalledApp_detectsBumpedGithubReleasePromptsInAppAndCompletesDownloadFlow() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val bumpedApkBytes = ("PK\u0003\u0004" + "NICH_V210_BUMPED_APK_".repeat(40)).toByteArray(StandardCharsets.US_ASCII)
+        val serverSocket = ServerSocket(0, 4, InetAddress.getByName("127.0.0.1"))
+        val baseUrl = "http://127.0.0.1:${serverSocket.localPort}"
+        val bumpedVersionJson = """
+            {
+              "latestVersionCode": 12,
+              "latestVersionName": "2.10",
+              "packageId": "com.aistudio.nichattendance.qvmwtb",
+              "apkUrl": "$baseUrl/NICH-Attendance-3-v2.10-debug.apk",
+              "releaseNotes": "Bumped v2.10 release verified for in-app upgrade prompt."
+            }
+        """.trimIndent()
+
+        val serverThread = Thread {
+            serverSocket.use { srv ->
+                repeat(2) {
+                    val client = runCatching { srv.accept() }.getOrNull() ?: return@repeat
+                    client.use { sock ->
+                        val reader = sock.getInputStream().bufferedReader(StandardCharsets.US_ASCII)
+                        val requestLine = reader.readLine().orEmpty()
+                        while (true) {
+                            val headerLine = reader.readLine()
+                            if (headerLine.isNullOrEmpty()) break
+                        }
+                        val out = sock.getOutputStream()
+                        if (requestLine.contains("version.json")) {
+                            val bytes = bumpedVersionJson.toByteArray(StandardCharsets.UTF_8)
+                            out.write(
+                                (
+                                    "HTTP/1.1 200 OK\r\n" +
+                                        "Content-Type: application/json\r\n" +
+                                        "Content-Length: ${bytes.size}\r\n" +
+                                        "Connection: close\r\n\r\n"
+                                    ).toByteArray(StandardCharsets.US_ASCII)
+                            )
+                            out.write(bytes)
+                        } else {
+                            out.write(
+                                (
+                                    "HTTP/1.1 200 OK\r\n" +
+                                        "Content-Type: application/vnd.android.package-archive\r\n" +
+                                        "Content-Length: ${bumpedApkBytes.size}\r\n" +
+                                        "Connection: close\r\n\r\n"
+                                    ).toByteArray(StandardCharsets.US_ASCII)
+                            )
+                            out.write(bumpedApkBytes)
+                        }
+                        out.flush()
+                    }
+                }
+            }
+        }
+        serverThread.start()
+
+        var downloadedFile: File? = null
+        try {
+            // Simulate older installed build (v2.8 / Build 10 / hxkmpv) checking against bumped v2.10 / Build 12
+            val olderAppManager = GithubUpdateManager(
+                context = context,
+                versionJsonUrlProvider = { "$baseUrl/version.json" },
+                currentVersionCodeProvider = { 10 },
+                currentVersionNameProvider = { "2.8" },
+                targetPackageNameProvider = { "com.aistudio.nichattendance.hxkmpv" },
+                installedPackageChecker = { pkg -> pkg == "com.aistudio.nichattendance.hxkmpv" }
+            )
+
+            val outcome = olderAppManager.checkForUpdateWithSafety()
+            val detected = outcome.availableUpdate
+            assertNotNull("Older installed build must detect newly released v2.10 update", detected)
+            assertEquals(12, detected?.latestVersionCode)
+            assertEquals("2.10", detected?.latestVersionName)
+
+            var uiState: AppUpdateUiState by androidx.compose.runtime.mutableStateOf(
+                AppUpdateUiState.Available(detected!!)
+            )
+            val downloadResult = olderAppManager.downloadApk(
+                apkUrl = detected!!.apkUrl,
+                versionName = detected.latestVersionName,
+                expectedPackageOverride = detected.packageId
+            ) { _, _, _ -> }
+            assertTrue(downloadResult.isSuccess)
+            downloadedFile = downloadResult.getOrThrow()
+
+            composeRule.setContent {
+                NichAttendanceTheme {
+                    AppUpdateDialog(
+                        state = uiState,
+                        safetyReport = outcome.safetyReport,
+                        onDownloadUpdate = {
+                            uiState = if (olderAppManager.isExistingPackageInstalled(detected.packageId)) {
+                                AppUpdateUiState.NeedsUninstallOldApp(detected, downloadedFile!!)
+                            } else {
+                                AppUpdateUiState.ReadyToInstall(detected, downloadedFile!!)
+                            }
+                        },
+                        onRequestInstallPermission = {},
+                        onInstallDownloadedApk = {},
+                        onDismiss = {}
+                    )
+                }
+            }
+
+            composeRule.onNodeWithTag("app_update_dialog").assertIsDisplayed()
+            composeRule.onNodeWithText(
+                "نئی اپڈیٹ آ گئی ہے! براہ کرم ایپ اپڈیٹ کریں (New update available — please update the app)"
+            ).assertIsDisplayed()
+            composeRule.onNodeWithTag("download_update_button").performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("install_downloaded_apk_button").assertIsDisplayed()
+        } finally {
+            downloadedFile?.delete()
+            runCatching { serverSocket.close() }
+        }
+    }
 }

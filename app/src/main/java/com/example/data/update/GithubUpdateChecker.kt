@@ -16,6 +16,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import okhttp3.CacheControl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
@@ -116,6 +117,19 @@ object VersionUpdateParser {
         return "https://api.github.com/repos/$owner/$repo/releases/latest"
     }
 
+    fun deriveGitHubReleasesListApiUrl(versionJsonUrl: String): String? {
+        val latestUrl = deriveGitHubLatestReleaseApiUrl(versionJsonUrl) ?: return null
+        return latestUrl.removeSuffix("/latest") + "?per_page=5"
+    }
+
+    fun appendCacheBusterIfRemoteHttps(rawUrl: String, cacheToken: Long = System.currentTimeMillis()): String {
+        val url = rawUrl.trim()
+        if (!url.startsWith("https://", ignoreCase = true)) return url
+        if (url.contains("127.0.0.1") || url.contains("localhost")) return url
+        val sep = if ('?' in url) '&' else '?'
+        return "${url}${sep}_cb=${cacheToken}"
+    }
+
     fun parseVersionJson(rawJson: String): VersionMetadata? {
         val trimmed = rawJson.trim()
         if (trimmed.isEmpty()) return null
@@ -150,64 +164,113 @@ object VersionUpdateParser {
         val trimmed = rawJson.trim()
         if (trimmed.isEmpty()) return null
         return runCatching {
-            val obj = JSONObject(trimmed)
-            val assets = obj.optJSONArray("assets") ?: JSONArray()
-            var apkAssetUrl = ""
-            var apkAssetName = ""
-            for (i in 0 until assets.length()) {
-                val asset = assets.optJSONObject(i) ?: continue
-                val name = asset.optString("name", "")
-                val url = asset.optString("browser_download_url", "")
-                if (name.endsWith(".apk", ignoreCase = true) &&
-                    url.startsWith("https://", ignoreCase = true)
-                ) {
-                    apkAssetUrl = url
-                    apkAssetName = name
-                    break
-                }
-            }
-            if (apkAssetUrl.isBlank()) return@runCatching null
-
-            val tagName = obj.optString("tag_name", "").trim()
-            val cleanTagVersion = tagName.removePrefix("v").removePrefix("V").trim()
-            val fileVersionMatch = Regex("""-v([0-9]+(?:\.[0-9]+)*)""", RegexOption.IGNORE_CASE)
-                .find(apkAssetName)
-                ?.groupValues
-                ?.getOrNull(1)
-            val resolvedVersionName = fileVersionMatch
-                ?: cleanTagVersion.takeIf { it.any(Char::isDigit) }
-                ?: (currentVersionCode + 1).toString()
-
-            val bodyText = obj.optString("body", "").trim()
-            val codeFromBody = Regex("""versionCode\s*[:=]\s*([0-9]+)""", RegexOption.IGNORE_CASE)
-                .find(bodyText)
-                ?.groupValues
-                ?.getOrNull(1)
-                ?.toIntOrNull()
-            val packageFromBody = Regex("""(?:packageId|applicationId|package)\s*[:=]\s*([a-zA-Z0-9_.]+)""", RegexOption.IGNORE_CASE)
-                .find(bodyText)
-                ?.groupValues
-                ?.getOrNull(1)
-                .orEmpty()
-                .trim()
-            val resolvedCode = codeFromBody ?: estimateVersionCodeFromName(
-                versionName = resolvedVersionName,
-                fallbackCurrentCode = currentVersionCode
-            )
-            VersionMetadata(
-                latestVersionCode = resolvedCode,
-                latestVersionName = resolvedVersionName,
-                apkUrl = apkAssetUrl,
-                releaseNotes = bodyText.ifBlank {
-                    "GitHub Release $tagName ($apkAssetName)"
-                },
-                packageId = packageFromBody
-            )
+            parseSingleReleaseObject(JSONObject(trimmed), currentVersionCode)
         }.getOrNull()
     }
 
+    fun parseGitHubReleasesListJson(
+        rawJson: String,
+        currentVersionCode: Int,
+        currentVersionName: String = ""
+    ): VersionMetadata? {
+        val trimmed = rawJson.trim()
+        if (trimmed.isEmpty()) return null
+        return runCatching {
+            val arr = JSONArray(trimmed)
+            var best: VersionMetadata? = null
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                if (obj.optBoolean("draft", false)) continue
+                val candidate = parseSingleReleaseObject(obj, currentVersionCode) ?: continue
+                if (best == null || isHigherRelease(candidate, best)) {
+                    best = candidate
+                }
+            }
+            best
+        }.getOrNull()
+    }
+
+    private fun parseSingleReleaseObject(obj: JSONObject, currentVersionCode: Int): VersionMetadata? {
+        val assets = obj.optJSONArray("assets") ?: JSONArray()
+        var bestApkUrl = ""
+        var bestApkName = ""
+        var bestApkVersion = ""
+        var bestUpdatedAt = ""
+        for (i in 0 until assets.length()) {
+            val asset = assets.optJSONObject(i) ?: continue
+            val name = asset.optString("name", "")
+            val url = asset.optString("browser_download_url", "")
+            if (!name.endsWith(".apk", ignoreCase = true) ||
+                !url.startsWith("https://", ignoreCase = true)
+            ) {
+                continue
+            }
+            val candidateVer = Regex("""-v([0-9]+(?:\.[0-9]+)*)""", RegexOption.IGNORE_CASE)
+                .find(name)
+                ?.groupValues
+                ?.getOrNull(1)
+                .orEmpty()
+            val updatedAt = asset.optString("updated_at", "")
+            val shouldSelect = when {
+                bestApkUrl.isBlank() -> true
+                candidateVer.isNotBlank() && bestApkVersion.isBlank() -> true
+                candidateVer.isNotBlank() && bestApkVersion.isNotBlank() -> {
+                    val semCmp = compareSemanticVersions(candidateVer, bestApkVersion)
+                    semCmp > 0 || (semCmp == 0 && updatedAt > bestUpdatedAt)
+                }
+                else -> updatedAt > bestUpdatedAt
+            }
+            if (shouldSelect) {
+                bestApkUrl = url
+                bestApkName = name
+                bestApkVersion = candidateVer
+                bestUpdatedAt = updatedAt
+            }
+        }
+        if (bestApkUrl.isBlank()) return null
+
+        val tagName = obj.optString("tag_name", "").trim()
+        val cleanTagVersion = tagName.removePrefix("v").removePrefix("V").trim()
+        val resolvedVersionName = bestApkVersion.ifBlank {
+            cleanTagVersion.takeIf { it.any(Char::isDigit) }
+                ?: (currentVersionCode + 1).toString()
+        }
+
+        val bodyText = obj.optString("body", "").trim()
+        val codeFromBody = Regex("""(?:versionCode|Build)\s*[:=#]?\s*([0-9]+)""", RegexOption.IGNORE_CASE)
+            .find(bodyText)
+            ?.groupValues
+            ?.getOrNull(1)
+            ?.toIntOrNull()
+        val packageFromBody = Regex("""(?:packageId|applicationId|package)\s*[:=]\s*([a-zA-Z0-9_.]+)""", RegexOption.IGNORE_CASE)
+            .find(bodyText)
+            ?.groupValues
+            ?.getOrNull(1)
+            .orEmpty()
+            .trim()
+        val resolvedCode = codeFromBody ?: estimateVersionCodeFromName(
+            versionName = resolvedVersionName,
+            fallbackCurrentCode = currentVersionCode
+        )
+        return VersionMetadata(
+            latestVersionCode = resolvedCode,
+            latestVersionName = resolvedVersionName,
+            apkUrl = bestApkUrl,
+            releaseNotes = bodyText.ifBlank {
+                "GitHub Release $tagName ($bestApkName)"
+            },
+            packageId = packageFromBody
+        )
+    }
+
+    private fun isHigherRelease(candidate: VersionMetadata, currentBest: VersionMetadata): Boolean {
+        val semCmp = compareSemanticVersions(candidate.latestVersionName, currentBest.latestVersionName)
+        if (semCmp != 0) return semCmp > 0
+        return candidate.latestVersionCode > currentBest.latestVersionCode
+    }
+
     private fun estimateVersionCodeFromName(versionName: String, fallbackCurrentCode: Int): Int {
-        val parts = versionName.split('.').mapNotNull { it.toIntOrNull() }
+        val parts = versionName.split('.').mapNotNull { it.takeWhile(Char::isDigit).toIntOrNull() }
         if (parts.isEmpty()) return fallbackCurrentCode + 1
         val major = parts.getOrElse(0) { 0 }
         val minor = parts.getOrElse(1) { 0 }
@@ -216,7 +279,7 @@ object VersionUpdateParser {
         } else if (major == 2 && minor == 0) {
             2
         } else if (major > 2 || (major == 2 && minor > 1)) {
-            ((major - 2) * 10 + minor + 2).coerceAtLeast(fallbackCurrentCode + 1)
+            ((major - 2) * 10 + minor + 2).coerceAtLeast(1)
         } else {
             (major * 10 + minor).coerceAtLeast(1)
         }
@@ -463,10 +526,13 @@ class GithubUpdateManager(
         }
 
         try {
+            val requestUrl = VersionUpdateParser.appendCacheBusterIfRemoteHttps(url)
             val request = Request.Builder()
-                .url(url)
+                .url(requestUrl)
+                .cacheControl(CacheControl.FORCE_NETWORK)
                 .header("Accept", "application/json")
                 .header("Cache-Control", "no-cache")
+                .header("Pragma", "no-cache")
                 .get()
                 .build()
             okHttpClient.newCall(request).execute().use { response ->
@@ -476,7 +542,7 @@ class GithubUpdateManager(
                     val effectiveMeta = if (VersionUpdateParser.isUpdateAvailable(parsed, currentCode, currentName)) {
                         parsed
                     } else {
-                        val apiNewer = tryFetchGitHubLatestReleaseFallback(url, currentCode)
+                        val apiNewer = tryFetchGitHubLatestReleaseFallback(url, currentCode, currentName)
                         if (apiNewer != null && VersionUpdateParser.isUpdateAvailable(apiNewer, currentCode, currentName)) {
                             apiNewer
                         } else {
@@ -514,9 +580,9 @@ class GithubUpdateManager(
                 }
 
                 // Zero-backend fallback: if version.json is missing/404 on a GitHub repo URL,
-                // inspect GitHub's public /releases/latest API directly for an attached .apk asset.
+                // inspect GitHub's public /releases/latest and /releases APIs directly for an attached .apk asset.
                 if (response.code == 404 || response.code == 403) {
-                    val apiFallback = tryFetchGitHubLatestReleaseFallback(url, currentCode)
+                    val apiFallback = tryFetchGitHubLatestReleaseFallback(url, currentCode, currentName)
                     if (apiFallback != null) {
                         val fallbackReport = VersionUpdateParser.evaluateGitHubSafety(
                             versionJsonUrl = url,
@@ -591,12 +657,37 @@ class GithubUpdateManager(
 
     private fun tryFetchGitHubLatestReleaseFallback(
         versionJsonUrl: String,
-        currentCode: Int
+        currentCode: Int,
+        currentName: String
     ): VersionMetadata? {
-        val apiUrl = VersionUpdateParser.deriveGitHubLatestReleaseApiUrl(versionJsonUrl) ?: return null
-        return runCatching {
+        val latestApiUrl = VersionUpdateParser.deriveGitHubLatestReleaseApiUrl(versionJsonUrl)
+        val latestMeta = if (latestApiUrl != null) {
+            runCatching {
+                val req = Request.Builder()
+                    .url(latestApiUrl)
+                    .cacheControl(CacheControl.FORCE_NETWORK)
+                    .header("Accept", "application/vnd.github+json")
+                    .header("Cache-Control", "no-cache")
+                    .get()
+                    .build()
+                okHttpClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@runCatching null
+                    val json = resp.body?.string().orEmpty()
+                    VersionUpdateParser.parseGitHubReleaseApiJson(json, currentCode)
+                }
+            }.getOrNull()
+        } else {
+            null
+        }
+        if (latestMeta != null && VersionUpdateParser.isUpdateAvailable(latestMeta, currentCode, currentName)) {
+            return latestMeta
+        }
+
+        val listApiUrl = VersionUpdateParser.deriveGitHubReleasesListApiUrl(versionJsonUrl) ?: return latestMeta
+        val listMeta = runCatching {
             val req = Request.Builder()
-                .url(apiUrl)
+                .url(listApiUrl)
+                .cacheControl(CacheControl.FORCE_NETWORK)
                 .header("Accept", "application/vnd.github+json")
                 .header("Cache-Control", "no-cache")
                 .get()
@@ -604,9 +695,15 @@ class GithubUpdateManager(
             okHttpClient.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return@runCatching null
                 val json = resp.body?.string().orEmpty()
-                VersionUpdateParser.parseGitHubReleaseApiJson(json, currentCode)
+                VersionUpdateParser.parseGitHubReleasesListJson(json, currentCode, currentName)
             }
         }.getOrNull()
+
+        return if (listMeta != null && VersionUpdateParser.isUpdateAvailable(listMeta, currentCode, currentName)) {
+            listMeta
+        } else {
+            latestMeta ?: listMeta
+        }
     }
 
     fun cleanUpIncompleteUpdateFiles() {

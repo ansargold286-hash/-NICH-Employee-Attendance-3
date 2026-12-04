@@ -220,7 +220,8 @@ private fun StrictBiometricTerminalShell(
     var cycleEvaluation by remember(updateCycleManager) {
         mutableStateOf(updateCycleManager.evaluateAndSyncCycle())
     }
-    var lastGithubCheckMs by remember { mutableStateOf(0L) }
+    var lastSuccessfulGithubCheckMs by remember { mutableStateOf(0L) }
+    var dismissedUpdateKey by remember { mutableStateOf<String?>(null) }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -523,11 +524,15 @@ private fun StrictBiometricTerminalShell(
             viewModel.speakMandatoryUpdatePrompt()
         }
 
-        lastGithubCheckMs = System.currentTimeMillis()
         val outcome = updateManager.checkForUpdateWithSafety()
         safetyReport = outcome.safetyReport
-        if (!evaluated.isMandatoryReinstallDue && outcome.availableUpdate != null) {
-            updateUiState = AppUpdateUiState.Available(outcome.availableUpdate)
+        if (outcome.checkErrorMessage == null) {
+            lastSuccessfulGithubCheckMs = System.currentTimeMillis()
+        }
+        val available = outcome.availableUpdate
+        val updateKey = available?.let { "${it.latestVersionCode}:${it.latestVersionName}:${it.packageId}" }
+        if (!evaluated.isMandatoryReinstallDue && available != null && updateKey != dismissedUpdateKey) {
+            updateUiState = AppUpdateUiState.Available(available)
         }
     }
 
@@ -593,20 +598,30 @@ private fun StrictBiometricTerminalShell(
                     )
                 }
                 val now = System.currentTimeMillis()
+                val shouldRetryOrRefresh = lastSuccessfulGithubCheckMs == 0L ||
+                    (now - lastSuccessfulGithubCheckMs >= 60_000L)
                 if (!evaluated.isMandatoryReinstallDue &&
                     updateUiState is AppUpdateUiState.Hidden &&
                     logoUpdateSheetState is LogoUpdateSheetState.Hidden &&
-                    now - lastGithubCheckMs >= 60_000L
+                    shouldRetryOrRefresh
                 ) {
-                    lastGithubCheckMs = now
+                    lastSuccessfulGithubCheckMs = now
                     coroutineScope.launch {
                         val outcome = updateManager.checkForUpdateWithSafety()
                         safetyReport = outcome.safetyReport
+                        if (outcome.checkErrorMessage != null) {
+                            lastSuccessfulGithubCheckMs = 0L
+                        } else {
+                            lastSuccessfulGithubCheckMs = System.currentTimeMillis()
+                        }
+                        val available = outcome.availableUpdate
+                        val updateKey = available?.let { "${it.latestVersionCode}:${it.latestVersionName}:${it.packageId}" }
                         if (!cycleEvaluation.isMandatoryReinstallDue &&
-                            outcome.availableUpdate != null &&
+                            available != null &&
+                            updateKey != dismissedUpdateKey &&
                             updateUiState is AppUpdateUiState.Hidden
                         ) {
-                            updateUiState = AppUpdateUiState.Available(outcome.availableUpdate)
+                            updateUiState = AppUpdateUiState.Available(available)
                         }
                     }
                 }
@@ -745,7 +760,20 @@ private fun StrictBiometricTerminalShell(
                     updateUiState = AppUpdateUiState.NeedsInstallPermission(ready.metadata, apkFile)
                 }
             },
-            onDismiss = { updateUiState = AppUpdateUiState.Hidden },
+            onDismiss = {
+                val activeMeta = when (val s = updateUiState) {
+                    is AppUpdateUiState.Available -> s.metadata
+                    is AppUpdateUiState.NeedsUninstallOldApp -> s.metadata
+                    is AppUpdateUiState.NeedsInstallPermission -> s.metadata
+                    is AppUpdateUiState.ReadyToInstall -> s.metadata
+                    is AppUpdateUiState.Error -> s.metadata
+                    else -> null
+                }
+                if (activeMeta != null) {
+                    dismissedUpdateKey = "${activeMeta.latestVersionCode}:${activeMeta.latestVersionName}:${activeMeta.packageId}"
+                }
+                updateUiState = AppUpdateUiState.Hidden
+            },
             onUninstallOldApp = { metadata, apkFile ->
                 launchUninstallOldAppFlow(metadata, apkFile, fromLogoSheet = false)
             },

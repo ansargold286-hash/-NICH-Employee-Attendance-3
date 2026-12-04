@@ -112,7 +112,7 @@ jobs:
 
           "$BUILD_TOOLS_DIR/apksigner" verify --verbose --print-certs "$APK_SRC" > /tmp/apksigner.log
           cat /tmp/apksigner.log
-          EXPECTED_SHA256="$(keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey | grep -m1 'SHA256:' | sed 's/.*SHA256:[[:space:]]*//;s/://g' | tr '[:upper:]' '[:lower:]')"
+          EXPECTED_SHA256="$(keytool -J-Duser.language=en -list -v -keystore debug.keystore -storepass android -alias androiddebugkey | grep -m1 'SHA256:' | sed 's/.*SHA256:[[:space:]]*//;s/://g' | tr '[:upper:]' '[:lower:]')"
           ACTUAL_SHA256="$(grep -m1 'SHA-256 digest:' /tmp/apksigner.log | sed 's/.*SHA-256 digest:[[:space:]]*//;s/://g' | tr '[:upper:]' '[:lower:]')"
           rm -f /tmp/apksigner.log
           echo "Expected Keystore SHA-256: $EXPECTED_SHA256"
@@ -124,12 +124,16 @@ jobs:
           printf '%s\n' "$BADGING_OUTPUT" | head -n 10
           python3 -m zipfile -t "$APK_SRC"
 
-          VERSION_CODE="$(grep -m1 'versionCode' app/build.gradle.kts | sed -E 's/.*=[[:space:]]*([0-9]+).*/\1/' || echo '11')"
-          VERSION_NAME="$(grep -m1 'versionName' app/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/' || echo '2.9')"
+          VERSION_CODE="$(grep -m1 'versionCode' app/build.gradle.kts | sed -E 's/.*=[[:space:]]*([0-9]+).*/\1/' || true)"
+          VERSION_NAME="$(grep -m1 'versionName' app/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/' || true)"
           PACKAGE_ID="$(grep -m1 'applicationId' app/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/' || true)"
           echo "Verified Package ID: $PACKAGE_ID (v$VERSION_NAME / Build $VERSION_CODE)"
-          test "$PACKAGE_ID" = "com.aistudio.nichattendance.qvmwtb"
-          printf '%s\n' "$BADGING_OUTPUT" | grep -q "package: name='com.aistudio.nichattendance.qvmwtb'"
+          test -n "$VERSION_CODE"
+          test -n "$VERSION_NAME"
+          test -n "$PACKAGE_ID"
+          printf '%s\n' "$BADGING_OUTPUT" | grep -q "package: name='${PACKAGE_ID}'"
+          printf '%s\n' "$BADGING_OUTPUT" | grep -q "versionCode='${VERSION_CODE}'"
+          printf '%s\n' "$BADGING_OUTPUT" | grep -q "versionName='${VERSION_NAME}'"
 
           APK_NAME="NICH-Attendance-3-v${VERSION_NAME}-debug.apk"
           ZIP_NAME="NICH-Attendance-3-v${VERSION_NAME}-debug-apk.zip"
@@ -167,6 +171,7 @@ jobs:
 
           {
             printf '## NICH Employee Attendance 3 v%s (Build %s)\n\n' "$VERSION_NAME" "$VERSION_CODE"
+            printf 'versionCode: %s\npackageId: %s\n\n' "$VERSION_CODE" "$PACKAGE_ID"
             printf -- '- **Zero-Backend In-App Auto-Update:** Tapping the App Logo inside the app fetches `version.json` (and GitHub Releases `/latest` fallback), downloads `%s` directly inside the app, verifies signature & package consistency (`%s`), and launches the Android installer.\n' "$APK_NAME" "$PACKAGE_ID"
             printf -- '- **Public Repository Requirement:** Keep this GitHub repository **Public** (or ensure Release assets are publicly accessible) so employee devices can download `version.json` and APK assets without authentication blocks.\n'
             printf -- '- **Direct Android Install:** Download `%s` directly and tap to install (no ZIP extraction needed).\n' "$APK_NAME"
@@ -190,6 +195,14 @@ jobs:
         run: |
           TAG="latest-apk"
           if gh release view "$TAG" >/dev/null 2>&1; then
+            EXISTING_ASSETS="$(gh release view "$TAG" --json assets --jq '.assets[].name' || true)"
+            while IFS= read -r asset_name; do
+              if [ -n "$asset_name" ] && [ "$asset_name" != "${{ env.APK_NAME }}" ] && [ "$asset_name" != "${{ env.ZIP_NAME }}" ] && [ "$asset_name" != "version.json" ]; then
+                case "$asset_name" in
+                  *.apk|*.zip) gh release delete-asset "$TAG" "$asset_name" -y || true ;;
+                esac
+              fi
+            done <<< "$EXISTING_ASSETS"
             gh release upload "$TAG" "dist/${{ env.APK_NAME }}" "dist/${{ env.ZIP_NAME }}" "dist/version.json" --clobber
             gh release edit "$TAG" \
               --title "NICH Employee Attendance 3 v${{ env.VERSION_NAME }} (Direct APK)" \
