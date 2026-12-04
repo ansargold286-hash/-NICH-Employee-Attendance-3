@@ -53,28 +53,28 @@ class GithubUpdateCheckerTest {
     fun versionUpdateParser_parsesMetadataAndComparesVersionCodesCorrectly() {
         val raw = """
             {
-              "latestVersionCode": 10,
-              "latestVersionName": "v2.8",
-              "packageId": "com.aistudio.nichattendance.hxkmpv",
-              "apkUrl": "https://github.com/nich-org/attendance/releases/download/latest-apk/NICH-Attendance-3-v2.8-debug.apk",
-              "releaseNotes": "Standalone v2.8 package alignment"
+              "latestVersionCode": 11,
+              "latestVersionName": "v2.9",
+              "packageId": "com.aistudio.nichattendance.qvmwtb",
+              "apkUrl": "https://github.com/nich-org/attendance/releases/download/latest-apk/NICH-Attendance-3-v2.9-debug.apk",
+              "releaseNotes": "Standalone v2.9 package alignment"
             }
         """.trimIndent()
 
         val meta = VersionUpdateParser.parseVersionJson(raw)
         assertNotNull(meta)
-        assertEquals(10, meta?.latestVersionCode)
-        assertEquals("2.8", meta?.latestVersionName)
-        assertEquals("com.aistudio.nichattendance.hxkmpv", meta?.packageId)
+        assertEquals(11, meta?.latestVersionCode)
+        assertEquals("2.9", meta?.latestVersionName)
+        assertEquals("com.aistudio.nichattendance.qvmwtb", meta?.packageId)
         assertTrue(VersionUpdateParser.isUpdateAvailable(meta, currentVersionCode = 2))
-        assertFalse(VersionUpdateParser.isUpdateAvailable(meta, currentVersionCode = 10))
         assertFalse(VersionUpdateParser.isUpdateAvailable(meta, currentVersionCode = 11))
-        val semanticNewer = meta?.copy(latestVersionCode = 10, latestVersionName = "2.9")
+        assertFalse(VersionUpdateParser.isUpdateAvailable(meta, currentVersionCode = 12))
+        val semanticNewer = meta?.copy(latestVersionCode = 11, latestVersionName = "3.0")
         assertTrue(
             VersionUpdateParser.isUpdateAvailable(
                 semanticNewer,
-                currentVersionCode = 10,
-                currentVersionName = "2.8"
+                currentVersionCode = 11,
+                currentVersionName = "2.9"
             )
         )
 
@@ -299,20 +299,20 @@ class GithubUpdateCheckerTest {
     @Test
     fun logoUpdateBottomSheet_showsPreviousAndCurrentUpdateDetailsWhenNoUpdateAvailable() {
         val meta = VersionMetadata(
-            latestVersionCode = 10,
-            latestVersionName = "2.8",
-            packageId = "com.aistudio.nichattendance.hxkmpv",
-            apkUrl = "https://github.com/nich-attendance/nich-attendance-3/releases/download/latest-apk/NICH-Attendance-3-v2.8-debug.apk",
-            releaseNotes = "v2.8 (Build 10): Current release."
+            latestVersionCode = 11,
+            latestVersionName = "2.9",
+            packageId = "com.aistudio.nichattendance.qvmwtb",
+            apkUrl = "https://github.com/nich-attendance/nich-attendance-3/releases/download/latest-apk/NICH-Attendance-3-v2.9-debug.apk",
+            releaseNotes = "v2.9 (Build 11): Current release."
         )
         val safety = VersionUpdateParser.evaluateGitHubSafety(
             versionJsonUrl = GithubUpdateManager.DEFAULT_VERSION_JSON_URL,
             storeUrl = GithubUpdateManager.AS_PLUS_STORE_URL,
-            currentVersionCode = 10,
-            currentVersionName = "2.8",
+            currentVersionCode = 11,
+            currentVersionName = "2.9",
             parsedMetadata = meta,
             httpStatusCode = 200,
-            activePackageId = "com.aistudio.nichattendance.hxkmpv",
+            activePackageId = "com.aistudio.nichattendance.qvmwtb",
             expectedPackageId = VersionUpdateParser.EXPECTED_PACKAGE_ID
         )
 
@@ -336,7 +336,8 @@ class GithubUpdateCheckerTest {
         composeRule.onNodeWithTag("logo_update_bottom_sheet").assertIsDisplayed()
         composeRule.onNodeWithTag("logo_up_to_date_details").assertIsDisplayed()
         composeRule.onNodeWithTag("logo_update_button").assertDoesNotExist()
-        composeRule.onNodeWithText("Current Release • v2.8 (Build 10)").assertIsDisplayed()
+        composeRule.onNodeWithText("Current Release • v2.9 (Build 11)").assertIsDisplayed()
+        composeRule.onNodeWithText("Previous Update • v2.8 (Build 10)").assertIsDisplayed()
         composeRule.onNodeWithText("Previous Update • v2.7 (Build 9)").assertIsDisplayed()
         composeRule.onNodeWithText("Previous Update • v2.6 (Build 8)").assertIsDisplayed()
         composeRule.onNodeWithText("Previous Update • v2.5 (Build 7)").assertIsDisplayed()
@@ -346,7 +347,7 @@ class GithubUpdateCheckerTest {
         composeRule.onNodeWithText("Previous Update • v2.1 (Build 3)").assertIsDisplayed()
         composeRule.onNodeWithText("Previous Update • v2.0 (Build 2)").assertIsDisplayed()
         composeRule.onNodeWithText(
-            "Package: com.aistudio.nichattendance.hxkmpv • Store: ${GithubUpdateManager.AS_PLUS_STORE_URL}"
+            "Package: com.aistudio.nichattendance.qvmwtb • Store: ${GithubUpdateManager.AS_PLUS_STORE_URL}"
         ).assertIsDisplayed()
         composeRule.onNodeWithTag("logo_recheck_updates_button").assertIsDisplayed()
     }
@@ -482,13 +483,13 @@ class GithubUpdateCheckerTest {
     fun uninstallFirstFlow_blocksDirectInstallWhenPresentHandlesCancelAndActivatesInstallAfterUninstall() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val updatesDir = File(context.cacheDir, GithubUpdateManager.APK_UPDATES_DIR).apply { mkdirs() }
-        val apkFile = File(updatesDir, "NICH-Attendance-3-v2.8.apk").apply {
+        val apkFile = File(updatesDir, "NICH-Attendance-3-v2.9.apk").apply {
             writeBytes(("PK\u0003\u0004" + "VALID_APK_PAYLOAD_".repeat(20)).toByteArray(StandardCharsets.US_ASCII))
         }
         var oldInstalled = true
         val manager = GithubUpdateManager(
             context = context,
-            targetPackageNameProvider = { "com.aistudio.nichattendance.hxkmpv" },
+            targetPackageNameProvider = { "com.aistudio.nichattendance.qvmwtb" },
             installedPackageChecker = { oldInstalled }
         )
 
@@ -497,10 +498,10 @@ class GithubUpdateCheckerTest {
             assertNull(manager.verifyApkIntegrity(apkFile))
 
             val meta = VersionMetadata(
-                latestVersionCode = 10,
-                latestVersionName = "2.8",
-                packageId = "com.aistudio.nichattendance.hxkmpv",
-                apkUrl = "https://github.com/nich-attendance/nich-attendance-3/releases/download/latest-apk/NICH-Attendance-3-v2.8-debug.apk"
+                latestVersionCode = 11,
+                latestVersionName = "2.9",
+                packageId = "com.aistudio.nichattendance.qvmwtb",
+                apkUrl = "https://github.com/nich-attendance/nich-attendance-3/releases/download/latest-apk/NICH-Attendance-3-v2.9-debug.apk"
             )
             val uninstallClicks = AtomicInteger(0)
             val recheckClicks = AtomicInteger(0)
@@ -553,7 +554,7 @@ class GithubUpdateCheckerTest {
 
             val installIntent = manager.buildInstallApkIntent(apkFile)
             assertEquals(Intent.ACTION_VIEW, installIntent.action)
-            assertTrue(installIntent.data.toString().contains("com.aistudio.nichattendance.hxkmpv.fileprovider"))
+            assertTrue(installIntent.data.toString().contains("com.aistudio.nichattendance.qvmwtb.fileprovider"))
         } finally {
             apkFile.delete()
         }
@@ -564,12 +565,12 @@ class GithubUpdateCheckerTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val safety = GithubUpdateManager(context).validateStaticSafetyConfig()
         val meta = VersionMetadata(
-            latestVersionCode = 10,
-            latestVersionName = "2.8",
-            packageId = "com.aistudio.nichattendance.hxkmpv",
-            apkUrl = "https://github.com/nich-attendance/nich-attendance-3/releases/download/latest-apk/NICH-Attendance-3-v2.8-debug.apk"
+            latestVersionCode = 11,
+            latestVersionName = "2.9",
+            packageId = "com.aistudio.nichattendance.qvmwtb",
+            apkUrl = "https://github.com/nich-attendance/nich-attendance-3/releases/download/latest-apk/NICH-Attendance-3-v2.9-debug.apk"
         )
-        val dummyApk = File(context.cacheDir, "dummy_v28.apk")
+        val dummyApk = File(context.cacheDir, "dummy_v29.apk")
         val uninstallClicks = AtomicInteger(0)
         val installClicks = AtomicInteger(0)
 
@@ -618,11 +619,11 @@ class GithubUpdateCheckerTest {
         val baseUrl = "http://127.0.0.1:${serverSocket.localPort}"
         val remoteJson = """
             {
-              "latestVersionCode": 11,
-              "latestVersionName": "2.9",
+              "latestVersionCode": 12,
+              "latestVersionName": "3.0",
               "packageId": "com.aistudio.nichattendance.newpkg",
-              "apkUrl": "https://github.com/nich-attendance/nich-attendance-3/releases/download/latest-apk/NICH-Attendance-3-v2.9-debug.apk",
-              "releaseNotes": "v2.9 update on GitHub"
+              "apkUrl": "https://github.com/nich-attendance/nich-attendance-3/releases/download/latest-apk/NICH-Attendance-3-v3.0-debug.apk",
+              "releaseNotes": "v3.0 update on GitHub"
             }
         """.trimIndent()
         val serverThread = Thread {
@@ -655,14 +656,14 @@ class GithubUpdateCheckerTest {
             val manager = GithubUpdateManager(
                 context = context,
                 versionJsonUrlProvider = { "$baseUrl/version.json" },
-                currentVersionCodeProvider = { 10 },
-                currentVersionNameProvider = { "2.8" },
-                targetPackageNameProvider = { "com.aistudio.nichattendance.hxkmpv" }
+                currentVersionCodeProvider = { 11 },
+                currentVersionNameProvider = { "2.9" },
+                targetPackageNameProvider = { "com.aistudio.nichattendance.qvmwtb" }
             )
             val outcome = manager.checkForUpdateWithSafety()
             assertNotNull(outcome.availableUpdate)
-            assertEquals(11, outcome.availableUpdate?.latestVersionCode)
-            assertEquals("2.9", outcome.availableUpdate?.latestVersionName)
+            assertEquals(12, outcome.availableUpdate?.latestVersionCode)
+            assertEquals("3.0", outcome.availableUpdate?.latestVersionName)
             assertEquals("com.aistudio.nichattendance.newpkg", outcome.availableUpdate?.packageId)
             assertFalse(outcome.safetyReport.isPackageIdAligned)
             assertTrue(outcome.safetyReport.warnings.any { it.contains("GitHub Package Mismatch") })
