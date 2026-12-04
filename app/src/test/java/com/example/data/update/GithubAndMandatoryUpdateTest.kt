@@ -48,10 +48,11 @@ class GithubAndMandatoryUpdateTest {
     }
 
     @Test
-    fun v24ReleaseConfig_preservesPackageNameAndBumpsVersionAboveV23() {
-        assertEquals("com.aistudio.nichattendance.vtxkqm", BuildConfig.APPLICATION_ID)
-        assertEquals("2.4", BuildConfig.VERSION_NAME)
-        assertEquals(6, BuildConfig.VERSION_CODE)
+    fun v25ReleaseConfig_updatesToNewUniquePackageIdAndVersionV25() {
+        assertEquals("com.aistudio.nichattendance.kqnrzp", BuildConfig.APPLICATION_ID)
+        assertEquals("2.5", BuildConfig.VERSION_NAME)
+        assertEquals(7, BuildConfig.VERSION_CODE)
+        assertEquals("com.aistudio.nichattendance.kqnrzp", VersionUpdateParser.EXPECTED_PACKAGE_ID)
         assertEquals(BuildConfig.VERSION_CODE, GithubUpdateManager.RELEASE_HISTORY.first().versionCode)
         assertEquals(BuildConfig.VERSION_NAME, GithubUpdateManager.RELEASE_HISTORY.first().versionName)
 
@@ -60,36 +61,56 @@ class GithubAndMandatoryUpdateTest {
             uninstallIntent.action == android.content.Intent.ACTION_DELETE ||
                 uninstallIntent.action == android.content.Intent.ACTION_UNINSTALL_PACKAGE
         )
-        assertEquals("package:com.aistudio.nichattendance.vtxkqm", uninstallIntent.dataString)
+        assertEquals("package:com.aistudio.nichattendance.kqnrzp", uninstallIntent.dataString)
         assertTrue(uninstallIntent.getBooleanExtra(android.content.Intent.EXTRA_RETURN_RESULT, false))
     }
 
     @Test
     fun githubSafetyCheck_flagsInvalidEndpointsStaleReleasesAndVerifiesValidSync() {
         val validMeta = VersionMetadata(
-            latestVersionCode = 3,
-            latestVersionName = "2.1",
-            apkUrl = "https://github.com/nich-attendance/nich-attendance-3/releases/download/latest-apk/NICH-Attendance-3-v2.1-debug.apk"
+            latestVersionCode = 7,
+            latestVersionName = "2.5",
+            apkUrl = "https://github.com/nich-attendance/nich-attendance-3/releases/download/latest-apk/NICH-Attendance-3-v2.5-debug.apk",
+            packageId = "com.aistudio.nichattendance.kqnrzp"
         )
         val verified = VersionUpdateParser.evaluateGitHubSafety(
             versionJsonUrl = GithubUpdateManager.DEFAULT_VERSION_JSON_URL,
             storeUrl = GithubUpdateManager.AS_PLUS_STORE_URL,
-            currentVersionCode = 3,
-            currentVersionName = "2.1",
+            currentVersionCode = 7,
+            currentVersionName = "2.5",
             parsedMetadata = validMeta,
-            httpStatusCode = 200
+            httpStatusCode = 200,
+            activePackageId = "com.aistudio.nichattendance.kqnrzp",
+            expectedPackageId = VersionUpdateParser.EXPECTED_PACKAGE_ID
         )
         assertEquals(GitHubSafetySeverity.VERIFIED, verified.severity)
         assertTrue(verified.isVersionJsonUrlValid)
         assertTrue(verified.isStoreUrlValid)
         assertTrue(verified.isReleaseSynced)
+        assertTrue(verified.isPackageIdAligned)
         assertFalse(verified.hasIssues)
+        assertTrue(verified.headline.contains("com.aistudio.nichattendance.kqnrzp"))
+
+        val packageMismatch = VersionUpdateParser.evaluateGitHubSafety(
+            versionJsonUrl = GithubUpdateManager.DEFAULT_VERSION_JSON_URL,
+            storeUrl = GithubUpdateManager.AS_PLUS_STORE_URL,
+            currentVersionCode = 7,
+            currentVersionName = "2.5",
+            parsedMetadata = validMeta.copy(packageId = "com.aistudio.nichattendance.vtxkqm"),
+            httpStatusCode = 200,
+            activePackageId = "com.aistudio.nichattendance.kqnrzp",
+            expectedPackageId = VersionUpdateParser.EXPECTED_PACKAGE_ID
+        )
+        assertEquals(GitHubSafetySeverity.WARNING, packageMismatch.severity)
+        assertFalse(packageMismatch.isPackageIdAligned)
+        assertFalse(packageMismatch.isReleaseSynced)
+        assertTrue(packageMismatch.warnings.any { it.contains("GitHub Package Mismatch") })
 
         val staleRelease = VersionUpdateParser.evaluateGitHubSafety(
             versionJsonUrl = GithubUpdateManager.DEFAULT_VERSION_JSON_URL,
             storeUrl = GithubUpdateManager.AS_PLUS_STORE_URL,
-            currentVersionCode = 4,
-            currentVersionName = "2.2",
+            currentVersionCode = 8,
+            currentVersionName = "2.6",
             parsedMetadata = validMeta,
             httpStatusCode = 200
         )

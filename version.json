@@ -1,6 +1,7 @@
 {
-  "latestVersionCode": 6,
-  "latestVersionName": "2.4",
-  "apkUrl": "https://github.com/nich-attendance/nich-attendance-3/releases/download/latest-apk/NICH-Attendance-3-v2.4-debug.apk",
-  "releaseNotes": "v2.4 (Build 6): Guided Uninstall Old App -> Install New APK update flow, unified signing key, FLAG_SECURE screen capture protection, 15-day cycle, and all biometric/CNIC/PDF features intact."
+  "latestVersionCode": 7,
+  "latestVersionName": "2.5",
+  "packageId": "com.aistudio.nichattendance.kqnrzp",
+  "apkUrl": "https://github.com/nich-attendance/nich-attendance-3/releases/download/latest-apk/NICH-Attendance-3-v2.5-debug.apk",
+  "releaseNotes": "v2.5 (Build 7): New standalone package ID (com.aistudio.nichattendance.kqnrzp) installing alongside older versions cleanly, GitHub sync & warning alignment, Uninstall-first APK update, FLAG_SECURE protection, and 15-day cycle intact."
 }

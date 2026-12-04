@@ -33,7 +33,8 @@ data class VersionMetadata(
     val latestVersionCode: Int,
     val latestVersionName: String,
     val apkUrl: String,
-    val releaseNotes: String = ""
+    val releaseNotes: String = "",
+    val packageId: String = ""
 )
 
 data class ReleaseChangeEntry(
@@ -56,6 +57,7 @@ data class GitHubSafetyReport(
     val isVersionJsonUrlValid: Boolean = true,
     val isStoreUrlValid: Boolean = true,
     val isReleaseSynced: Boolean = true,
+    val isPackageIdAligned: Boolean = true,
     val remoteVersionCode: Int? = null,
     val remoteVersionName: String? = null,
     val checkedAtMillis: Long = System.currentTimeMillis()
@@ -120,9 +122,14 @@ object VersionUpdateParser {
         return runCatching {
             val obj = JSONObject(trimmed)
             val versionCode = obj.optInt("latestVersionCode", -1)
-            val versionName = obj.optString("latestVersionName", "").trim()
+            val versionName = obj.optString("latestVersionName", "")
+                .trim()
+                .removePrefix("v")
+                .removePrefix("V")
+                .trim()
             val apkUrl = obj.optString("apkUrl", "").trim()
             val releaseNotes = obj.optString("releaseNotes", "").trim()
+            val packageId = obj.optString("packageId", obj.optString("applicationId", "")).trim()
             val validUrl = apkUrl.startsWith("https://", ignoreCase = true) ||
                 apkUrl.startsWith("http://", ignoreCase = true)
             if (versionCode <= 0 || !validUrl) {
@@ -132,7 +139,8 @@ object VersionUpdateParser {
                     latestVersionCode = versionCode,
                     latestVersionName = versionName.ifBlank { versionCode.toString() },
                     apkUrl = apkUrl,
-                    releaseNotes = releaseNotes
+                    releaseNotes = releaseNotes,
+                    packageId = packageId
                 )
             }
         }.getOrNull()
@@ -176,6 +184,12 @@ object VersionUpdateParser {
                 ?.groupValues
                 ?.getOrNull(1)
                 ?.toIntOrNull()
+            val packageFromBody = Regex("""(?:packageId|applicationId|package)\s*[:=]\s*([a-zA-Z0-9_.]+)""", RegexOption.IGNORE_CASE)
+                .find(bodyText)
+                ?.groupValues
+                ?.getOrNull(1)
+                .orEmpty()
+                .trim()
             val resolvedCode = codeFromBody ?: estimateVersionCodeFromName(
                 versionName = resolvedVersionName,
                 fallbackCurrentCode = currentVersionCode
@@ -186,7 +200,8 @@ object VersionUpdateParser {
                 apkUrl = apkAssetUrl,
                 releaseNotes = bodyText.ifBlank {
                     "GitHub Release $tagName ($apkAssetName)"
-                }
+                },
+                packageId = packageFromBody
             )
         }.getOrNull()
     }
@@ -221,7 +236,9 @@ object VersionUpdateParser {
         currentVersionName: String,
         parsedMetadata: VersionMetadata? = null,
         httpStatusCode: Int? = null,
-        networkError: String? = null
+        networkError: String? = null,
+        activePackageId: String = EXPECTED_PACKAGE_ID,
+        expectedPackageId: String = EXPECTED_PACKAGE_ID
     ): GitHubSafetyReport {
         val jsonUrlOk = isConfiguredVersionJsonUrl(versionJsonUrl) &&
             versionJsonUrl.trim().startsWith("https://", ignoreCase = true)
@@ -229,6 +246,18 @@ object VersionUpdateParser {
         val warnings = mutableListOf<String>()
         var severity = GitHubSafetySeverity.VERIFIED
         var releaseSynced = true
+        var packageAligned = true
+
+        val cleanActivePackage = activePackageId.trim()
+        val cleanExpectedPackage = expectedPackageId.trim()
+        if (cleanActivePackage.isBlank() ||
+            (cleanExpectedPackage.isNotBlank() && cleanActivePackage != cleanExpectedPackage)
+        ) {
+            packageAligned = false
+            releaseSynced = false
+            severity = GitHubSafetySeverity.WARNING
+            warnings += "GitHub Package Warning: Active package ($cleanActivePackage) does not match expected v2.5 package ($cleanExpectedPackage)."
+        }
 
         if (!jsonUrlOk) {
             severity = GitHubSafetySeverity.ERROR
@@ -268,6 +297,15 @@ object VersionUpdateParser {
         }
 
         if (parsedMetadata != null) {
+            val remotePackage = parsedMetadata.packageId.trim()
+            if (remotePackage.isNotBlank() && cleanActivePackage.isNotBlank() && remotePackage != cleanActivePackage) {
+                packageAligned = false
+                releaseSynced = false
+                if (severity == GitHubSafetySeverity.VERIFIED) {
+                    severity = GitHubSafetySeverity.WARNING
+                }
+                warnings += "GitHub Package Mismatch: Remote release package ($remotePackage) does not match installed app ($cleanActivePackage)."
+            }
             val apkUrlOk = isValidGitHubApkUrl(parsedMetadata.apkUrl)
             if (!apkUrlOk) {
                 severity = GitHubSafetySeverity.ERROR
@@ -278,31 +316,36 @@ object VersionUpdateParser {
                 .find(parsedMetadata.apkUrl)
                 ?.groupValues
                 ?.getOrNull(1)
+            val normalizedMetaVersion = parsedMetadata.latestVersionName
+                .trim()
+                .removePrefix("v")
+                .removePrefix("V")
             if (fileVersionMatch != null &&
-                !fileVersionMatch.equals(parsedMetadata.latestVersionName, ignoreCase = true)
+                !fileVersionMatch.equals(normalizedMetaVersion, ignoreCase = true)
             ) {
                 if (severity == GitHubSafetySeverity.VERIFIED) {
                     severity = GitHubSafetySeverity.WARNING
                 }
                 releaseSynced = false
-                warnings += "GitHub Warning: version.json v${parsedMetadata.latestVersionName} does not match APK filename v$fileVersionMatch."
+                warnings += "GitHub Warning: version.json v$normalizedMetaVersion does not match APK filename v$fileVersionMatch."
             }
             if (parsedMetadata.latestVersionCode < currentVersionCode) {
                 if (severity == GitHubSafetySeverity.VERIFIED) {
                     severity = GitHubSafetySeverity.WARNING
                 }
                 releaseSynced = false
-                warnings += "GitHub Sync Warning: Installed app (v$currentVersionName / Build $currentVersionCode) is ahead of GitHub release (v${parsedMetadata.latestVersionName} / Build ${parsedMetadata.latestVersionCode})."
+                warnings += "GitHub Sync Warning: Installed app (v${currentVersionName.removePrefix("v").removePrefix("V")} / Build $currentVersionCode) is ahead of GitHub release (v$normalizedMetaVersion / Build ${parsedMetadata.latestVersionCode})."
             }
         }
 
+        val cleanDisplayVersion = currentVersionName.trim().removePrefix("v").removePrefix("V")
         val headline = when {
             severity == GitHubSafetySeverity.ERROR ->
                 "GitHub / Release Safety Error: Invalid update configuration detected."
             warnings.isNotEmpty() ->
                 warnings.first()
             else ->
-                "GitHub Release & AS Plus Store Sync Verified (v$currentVersionName • Build $currentVersionCode)."
+                "GitHub Release & AS Plus Store Sync Verified (v$cleanDisplayVersion • Build $currentVersionCode • $cleanActivePackage)."
         }
 
         return GitHubSafetyReport(
@@ -312,6 +355,7 @@ object VersionUpdateParser {
             isVersionJsonUrlValid = jsonUrlOk,
             isStoreUrlValid = storeUrlOk,
             isReleaseSynced = releaseSynced,
+            isPackageIdAligned = packageAligned,
             remoteVersionCode = parsedMetadata?.latestVersionCode,
             remoteVersionName = parsedMetadata?.latestVersionName
         )
@@ -326,6 +370,7 @@ object VersionUpdateParser {
         return "$ur\n$reason"
     }
 
+    const val EXPECTED_PACKAGE_ID = "com.aistudio.nichattendance.kqnrzp"
     const val AS_PLUS_STORE_URL =
         "https://asplusstorepk-cloud.github.io/as-plus-store/?app=61#app-61"
 }
@@ -350,7 +395,9 @@ class GithubUpdateManager(
             versionJsonUrl = versionJsonUrlProvider().trim(),
             storeUrl = storeUrlProvider().trim(),
             currentVersionCode = currentVersionCodeProvider(),
-            currentVersionName = currentVersionNameProvider()
+            currentVersionName = currentVersionNameProvider(),
+            activePackageId = targetPackageNameProvider(),
+            expectedPackageId = VersionUpdateParser.EXPECTED_PACKAGE_ID
         )
     }
 
@@ -361,13 +408,16 @@ class GithubUpdateManager(
         val storeUrl = storeUrlProvider().trim()
         val currentCode = currentVersionCodeProvider()
         val currentName = currentVersionNameProvider()
+        val activePkg = targetPackageNameProvider()
 
         if (!VersionUpdateParser.isConfiguredVersionJsonUrl(url)) {
             val report = VersionUpdateParser.evaluateGitHubSafety(
                 versionJsonUrl = url,
                 storeUrl = storeUrl,
                 currentVersionCode = currentCode,
-                currentVersionName = currentName
+                currentVersionName = currentName,
+                activePackageId = activePkg,
+                expectedPackageId = VersionUpdateParser.EXPECTED_PACKAGE_ID
             )
             return@withContext GithubCheckOutcome(
                 availableUpdate = null,
@@ -396,9 +446,16 @@ class GithubUpdateManager(
                         currentVersionCode = currentCode,
                         currentVersionName = currentName,
                         parsedMetadata = parsed,
-                        httpStatusCode = response.code
+                        httpStatusCode = response.code,
+                        activePackageId = activePkg,
+                        expectedPackageId = VersionUpdateParser.EXPECTED_PACKAGE_ID
                     )
-                    val available = if (VersionUpdateParser.isUpdateAvailable(parsed, currentCode)) {
+                    val packageAligned = parsed == null ||
+                        parsed.packageId.isBlank() ||
+                        parsed.packageId == activePkg
+                    val available = if (packageAligned &&
+                        VersionUpdateParser.isUpdateAvailable(parsed, currentCode)
+                    ) {
                         parsed
                     } else {
                         null
@@ -429,9 +486,15 @@ class GithubUpdateManager(
                             currentVersionCode = currentCode,
                             currentVersionName = currentName,
                             parsedMetadata = apiFallback,
-                            httpStatusCode = 200
+                            httpStatusCode = 200,
+                            activePackageId = activePkg,
+                            expectedPackageId = VersionUpdateParser.EXPECTED_PACKAGE_ID
                         )
-                        val available = if (VersionUpdateParser.isUpdateAvailable(apiFallback, currentCode)) {
+                        val packageAligned = apiFallback.packageId.isBlank() ||
+                            apiFallback.packageId == activePkg
+                        val available = if (packageAligned &&
+                            VersionUpdateParser.isUpdateAvailable(apiFallback, currentCode)
+                        ) {
                             apiFallback
                         } else {
                             null
@@ -451,7 +514,9 @@ class GithubUpdateManager(
                     storeUrl = storeUrl,
                     currentVersionCode = currentCode,
                     currentVersionName = currentName,
-                    httpStatusCode = response.code
+                    httpStatusCode = response.code,
+                    activePackageId = activePkg,
+                    expectedPackageId = VersionUpdateParser.EXPECTED_PACKAGE_ID
                 )
                 return@withContext GithubCheckOutcome(
                     availableUpdate = null,
@@ -477,7 +542,9 @@ class GithubUpdateManager(
                 storeUrl = storeUrl,
                 currentVersionCode = currentCode,
                 currentVersionName = currentName,
-                networkError = friendlyReason
+                networkError = friendlyReason,
+                activePackageId = activePkg,
+                expectedPackageId = VersionUpdateParser.EXPECTED_PACKAGE_ID
             )
             GithubCheckOutcome(
                 availableUpdate = null,
@@ -876,9 +943,15 @@ class GithubUpdateManager(
 
         val RELEASE_HISTORY: List<ReleaseChangeEntry> = listOf(
             ReleaseChangeEntry(
+                versionCode = 7,
+                versionName = "2.5",
+                title = "Current Release • v2.5 (Build 7)",
+                summary = "New standalone package ID (com.aistudio.nichattendance.kqnrzp) installing alongside older versions without package conflicts, GitHub release/update sync alignment, Uninstall-first APK update, FLAG_SECURE, and 15-day cycle intact."
+            ),
+            ReleaseChangeEntry(
                 versionCode = 6,
                 versionName = "2.4",
-                title = "Current Release • v2.4 (Build 6)",
+                title = "Previous Update • v2.4 (Build 6)",
                 summary = "Guided Uninstall Old App -> Install New APK update flow (ACTION_DELETE -> FileProvider Install Update Now) preventing package conflicts, plus FLAG_SECURE, unified signing, and 15-day flow."
             ),
             ReleaseChangeEntry(
